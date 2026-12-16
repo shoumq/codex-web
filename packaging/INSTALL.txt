@@ -1,0 +1,30 @@
+GPT Studio 2.1.1
+
+Windows 10/11 x64
+Откройте GPT-Studio-Windows-x64.msi, нажмите «Установить» и запустите GPT Studio
+из меню «Пуск». Нужен Microsoft Edge WebView2 Runtime. Если предыдущая
+версия уже запущена, сохраните правки и закройте её перед установкой.
+Для удаления используйте раздел «Установленные приложения» в параметрах Windows.
+
+macOS 13 и новее
+В меню Apple откройте «Об этом Mac». Для чипов Apple M выберите
+GPT-Studio-macOS-Apple-Silicon.zip, для процессоров Intel — GPT-Studio-macOS-Intel.zip.
+Распакуйте архив и перенесите GPT Studio.app в папку «Программы».
+Эти сборки проверены по структуре и архитектуре. Запуск на Mac не проверялся.
+
+Общие сведения
+Python включён. Для запросов к моделям требуется установленный Codex CLI
+с поддержкой app-server. Отдельно войдите в ChatGPT в окне GPT Studio.
+Выбирайте только доверенные проекты. По умолчанию Codex может вносить
+изменения в выбранную папку. Все подключённые аккаунты могут получить
+переписку и данные проекта. В меню под полем запроса есть «Только чтение».
+
+Пакеты не имеют доверенной подписи издателя. Сборки macOS не прошли
+нотаризацию Apple. Защита системы может предупредить или заблокировать запуск.
+Не отключайте защиту. Для проверки целостности приложен SHA256SUMS.txt.
+Windows PowerShell — Get-FileHash .\GPT-Studio-Windows-x64.msi -Algorithm SHA256
+macOS — shasum -a 256 GPT-Studio-macOS-Apple-Silicon.zip или shasum -a 256 GPT-Studio-macOS-Intel.zip
+
+История и авторизация хранятся отдельно от приложения.
+Windows — %LOCALAPPDATA%\RelayLocal\CodexClient
+macOS — ~/Library/Application Support/Relay Desktop

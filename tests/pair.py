@@ -2,6 +2,7 @@
 import asyncio
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -41,8 +42,19 @@ if __name__=="__main__":
         if "--login" in sys.argv:
             asyncio.run(check(cli_root()/"accounts",True))
         else:
-            with tempfile.TemporaryDirectory() as temp:
-                asyncio.run(check(Path(temp)))
+            temp = tempfile.TemporaryDirectory()
+            try:
+                asyncio.run(check(Path(temp.name)))
+            finally:
+                # Windows may retain a handle while Codex helpers shut down.
+                for retry in range(25):
+                    try:
+                        temp.cleanup()
+                        break
+                    except PermissionError:
+                        if retry == 24:
+                            raise
+                        time.sleep(.2)
     except Problem as ex:
         sys.exit(str(ex))
     except TimeoutError:

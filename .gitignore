@@ -16,3 +16,6 @@ test-results/
 accounts/
 auth.json
 *.jsonl
+dist/
+frontend/next-env.d.ts
+.desktop-venv/

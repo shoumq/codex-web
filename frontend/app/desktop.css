@@ -1,0 +1,228 @@
+.toolbar,
+.file-status,
+.diff summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.diff {
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+  border: 1px solid #404041;
+  margin: 16px auto;
+  font-size: 13px;
+}
+.diff summary {
+  padding: 11px 15px;
+  cursor: pointer;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.diff[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.diff pre {
+  max-height: 320px;
+  overflow: auto;
+  padding: 0;
+  background: #181819;
+  font:
+    13px/1.6 Consolas,
+    monospace;
+}
+.diff pre .patch {
+  width: max-content;
+  min-width: 100%;
+}
+.diff .add {
+  color: #81e7ba;
+}
+.diff .del {
+  color: #ff9c99;
+}
+.diff .hunk {
+  color: #8fbdff;
+}
+.diff div.add {
+  background: #1b392d;
+}
+.diff div.del {
+  background: #3a2327;
+}
+
+/* File editor */
+.editor {
+  position: fixed;
+  margin: auto;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+  background: var(--rail);
+  color: var(--text);
+  border: 0;
+  overflow: hidden;
+}
+.editor[open] {
+  display: flex;
+}
+.editor::backdrop {
+  background: #030608c4;
+}
+.files,
+.file-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.files {
+  width: clamp(210px, 23vw, 320px);
+  border-right: 1px solid var(--line);
+  padding: 0 10px 10px;
+}
+.files .row {
+  font-size: 13px;
+  padding: 0 10px;
+  height: 31px;
+  gap: 9px;
+}
+.files p {
+  padding: 10px;
+  color: var(--muted);
+}
+.files svg.lucide-folder-closed,
+.files .toolbar svg:first-child {
+  color: var(--soft);
+}
+.file-body {
+  flex: 1;
+  background: var(--base);
+  position: relative;
+}
+.toolbar {
+  height: 56px;
+  padding: 0 15px;
+  flex-shrink: 0;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.toolbar strong {
+  font-weight: 550;
+}
+.toolbar .primary {
+  padding: 7px 12px;
+  font-size: 13px;
+}
+.files .toolbar {
+  padding: 0 5px;
+  margin-bottom: 8px;
+}
+.toolbar button {
+  flex-shrink: 0;
+}
+.file-body .notice {
+  margin: 8px;
+}
+.file-empty {
+  position: absolute;
+  inset: 70px 0 42px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  pointer-events: none;
+  color: var(--muted);
+}
+.file-empty svg {
+  color: #8c8c8c;
+}
+.file-status {
+  justify-content: space-between;
+  font-size: 12px;
+  padding: 8px 16px;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+.code-surface {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.code-surface .cm-editor {
+  height: 100%;
+  background: var(--base);
+  font-size: 14px;
+}
+.code-surface .cm-editor.cm-focused {
+  outline: none;
+}
+.code-surface .cm-scroller {
+  font-family: Consolas, monospace;
+  line-height: 1.55;
+}
+.code-surface .cm-gutters {
+  background: var(--base);
+  color: #909090;
+}
+.code-surface .cm-content {
+  caret-color: var(--soft);
+}
+.code-surface .cm-panel input {
+  color: white;
+}
+
+.code-surface {
+  user-select: text;
+}
+.code-surface .cm-activeLine,
+.code-surface .cm-activeLineGutter {
+  background: #ffffff09;
+}
+.code-surface .cm-editor .cm-cursor {
+  border-left-color: var(--text);
+}
+
+.patch > div {
+  padding-right: 14px;
+  line-height: 22px;
+}
+.patch .file,
+.patch .meta,
+.patch .hunk {
+  padding: 4px 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.patch .file {
+  background: #212122;
+  color: var(--soft);
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.patch span {
+  display: inline-block;
+  width: 4ch;
+  padding-right: 1ch;
+  user-select: none;
+  text-align: right;
+  font-size: 12px;
+  color: #b8b8b8;
+}
+.patch span:first-child {
+  margin-left: 10px;
+}
+.patch span + span {
+  margin-right: 8px;
+}
+.patch span::before {
+  content: attr(data-line);
+}
+.patch-tools {
+  display: flex;
+  justify-content: flex-end;
+  padding: 2px 8px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}

@@ -1,4 +1,9 @@
 export type Turn = {
+  model: string;
+  effort: string;
+  activity: string;
+  diff: string;
+  access: string;
   label: string;
   account: string;
   transferred: number;
@@ -11,11 +16,31 @@ export type Turn = {
   state: string;
 };
 export type Chat = {
+  project: string | null;
+  updated: number;
   id: string;
   title: string;
   state: string;
 };
+export type Project = { id: string; path: string };
+export type Model = {
+  id: string;
+  name: string;
+  efforts: string[];
+  defaultEffort: string;
+  default: boolean;
+};
+export const basename = (path: string) => path.split(/[\\/]/).pop();
+export type LimitWindow = {
+  kind: "primary" | "secondary";
+  remaining: number;
+  minutes: number | null;
+  reset: number | null;
+};
 export type Account = {
+  limits: { name: string; windows: LimitWindow[] }[];
+  limitsLoading: boolean;
+  limitsFailed: boolean;
   id: string;
   label: string;
   assigned: number;
@@ -56,9 +81,7 @@ async function request(path: string, body?: object, signal?: AbortSignal) {
     body: body ? JSON.stringify(body) : undefined,
   });
   if (r.status === 401)
-    throw Error(
-      "Нет ключа этой сессии. Используйте вкладку, открытую через start.bat.",
-    );
+    throw Error("Нет ключа этой сессии. Перезапустите GPT Studio.");
   if (!r.ok) {
     const detail = (await r.json().catch(() => ({}))).detail;
     throw Error(

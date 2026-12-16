@@ -1,0 +1,115 @@
+.rail-limits {
+  margin: 0 0 4px;
+  max-height: 29dvh;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+.limit-link {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  padding: 10px;
+  text-align: left;
+}
+.limit-link:hover {
+  background: var(--hover);
+}
+.limit-link:focus-visible {
+  outline-offset: -2px;
+}
+.limit-heading,
+.limit-name,
+.limit-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.limit-heading {
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+.limit-link:hover .limit-heading {
+  color: var(--text);
+}
+.limits,
+.limit-group {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+.limits.compact,
+.compact .limit-group {
+  gap: 5px;
+}
+.limit-name {
+  overflow-wrap: anywhere;
+}
+.limit-row {
+  display: grid;
+  min-width: 0;
+  align-items: center;
+  grid-template-columns: auto 1fr auto;
+  gap: 5px 10px;
+  color: var(--soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.compact .limit-row {
+  grid-template-columns: 52px minmax(0, 1fr) 37px;
+  gap: 7px;
+  font-size: 12px;
+}
+.remaining {
+  color: var(--text);
+  text-align: right;
+  font-weight: 500;
+}
+.reset {
+  font-size: 12px;
+  color: #b3b3b3;
+}
+.limit-row progress,
+.limit-track {
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border: none;
+  background: #404041;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.limit-row progress::-webkit-progress-bar {
+  background: transparent;
+}
+.limit-row progress::-webkit-progress-value {
+  background: var(--fill, #9bc7ad);
+  border-radius: 4px;
+}
+.limit-row progress.low {
+  --fill: var(--accent);
+}
+.limit-row progress.critical {
+  --fill: #f0988b;
+}
+.critical + .remaining {
+  color: #f0988b;
+}
+.compact progress,
+.compact .limit-track {
+  height: 4px;
+}
+.account .limits,
+.account > .limit-note {
+  margin: 13px 0 2px;
+}
+.account .limit-row :is(progress, .limit-track) {
+  grid-column: 1/-1;
+  grid-row: 2;
+}
+.account-list:has(.limits) {
+  max-height: 42dvh;
+  padding-right: 6px;
+}

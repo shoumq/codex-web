@@ -14,6 +14,8 @@ class History:
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
             PRAGMA foreign_keys=ON;
+            CREATE TABLE IF NOT EXISTS projects(
+              id TEXT PRIMARY KEY, path TEXT UNIQUE COLLATE NOCASE NOT NULL);
             CREATE TABLE IF NOT EXISTS profiles(
               id TEXT PRIMARY KEY, label TEXT UNIQUE COLLATE NOCASE NOT NULL,
               mode TEXT NOT NULL, last_pick INTEGER NOT NULL DEFAULT 0);
@@ -32,6 +34,11 @@ class History:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             columns = {r["name"] for r in self.db.execute("PRAGMA table_info(turns)")}
+            if not any(r["name"]=="project" for r in self.db.execute("PRAGMA table_info(chats)")):
+                self.db.execute("ALTER TABLE chats ADD COLUMN project TEXT REFERENCES projects(id)")
+            for name in ("model", "effort", "diff", "activity", "access"):
+                if name not in columns:
+                    self.db.execute(f"ALTER TABLE turns ADD COLUMN {name} TEXT DEFAULT ''")
             if "account" not in columns:
                 self.db.execute("ALTER TABLE turns ADD COLUMN account TEXT REFERENCES profiles(id)")
                 self.db.execute("ALTER TABLE turns ADD COLUMN page_path TEXT")
@@ -129,17 +136,30 @@ class History:
             if len(combined)>60000:
                 raise Conflict("Не хватает места для контекста. Сократите текущий запрос.")
             prompt=combined
-        return SimpleNamespace(**{**job,"prompt":prompt,"remote":remote})
+        project=self.one("""SELECT path FROM projects JOIN chats ON chats.project=projects.id
+                            WHERE chats.id=?""",chat)
+        return SimpleNamespace(**{**job,"prompt":prompt,"remote":remote,
+                                  "cwd":project["path"] if project else None})
 
     def save(self,key,answer,state,error=""):
         self.write("UPDATE turns SET answer=?,state=?,error=? WHERE id=?",answer,state,error,key)
 
     def enqueue(self, body, connected):
+        project = getattr(body,"project",None)
+        model = getattr(body,"model","")
+        effort = getattr(body,"effort","")
+        access = getattr(body,"access","read-only")
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            chat = self.one("SELECT project FROM chats WHERE id=?",body.chat)
+            if chat and chat["project"] != project:
+                raise Conflict("Для смены проекта откройте новый чат.")
+            if access == "workspace-write" and not project:
+                raise Conflict("Для записи выберите проект.")
             prev = self.turn(body.id)
             if prev:
-                if prev["chat"]!=body.chat or prev["prompt"]!=body.prompt:
+                if (prev["chat"],prev["prompt"],prev["model"],prev["effort"],prev["access"]) != (
+                        body.chat,body.prompt,model,effort,access):
                     raise Conflict("Этот запрос уже зарегистрирован.")
                 return prev
             if self.one("""SELECT 1 FROM turns WHERE chat=?
@@ -152,11 +172,12 @@ class History:
             self.db.execute("UPDATE profiles SET last_pick=(SELECT MAX(last_pick)+1 FROM profiles) WHERE id=?",
                             (target,))
             # Keep the old required profile column compatible with existing databases.
-            self.db.execute("""INSERT INTO chats(id,title,updated,profile) VALUES(?,?,unixepoch(),?)
+            self.db.execute("""INSERT INTO chats(id,title,updated,profile,project) VALUES(?,?,unixepoch(),?,?)
                                ON CONFLICT(id) DO UPDATE SET updated=unixepoch()""",
-                            (body.chat,' '.join(body.prompt.split())[:68],target))
-            self.db.execute("INSERT INTO turns(id,chat,prompt,account) VALUES(?,?,?,?)",
-                            (body.id,body.chat,body.prompt,target))
+                            (body.chat,' '.join(body.prompt.split())[:68],target,project))
+            self.db.execute("""INSERT INTO turns(id,chat,prompt,account,model,effort,access)
+                               VALUES(?,?,?,?,?,?,?)""",
+                            (body.id,body.chat,body.prompt,target,model,effort,access))
             return self.turn(body.id)
 
     def take(self, profile):

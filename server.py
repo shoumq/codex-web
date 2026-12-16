@@ -17,6 +17,7 @@ from pydantic import BaseModel, StringConstraints
 from codex_client import Client, Problem, cli_root
 from storage import History, Conflict
 from accounts import Worker
+import projects
 import uuid
 from typing import Literal
 
@@ -28,10 +29,14 @@ Key = Annotated[str, StringConstraints(pattern=r"^[a-f0-9-]{36}$")]
 class Submission(BaseModel):
     chat: Key
     id: Key
+    project: Key | None = None
+    model: str = ""
+    effort: str = ""
+    access: Literal["workspace-write","read-only"] = "read-only"
     prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60000)]
 
 
-def create_app(directory, secret, factory=Client, port=PORT, launch=False,accounts_dir=None):
+def create_app(directory, secret, factory=Client, port=PORT, launch=False,accounts_dir=None, picker=None):
     origin = f"http://{HOST}:{port}"
     db = History(directory / "codex.sqlite3")
     workers = {}
@@ -67,6 +72,29 @@ def create_app(directory, secret, factory=Client, port=PORT, launch=False,accoun
             db.db.close()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    projects.mount(app, db, picker)
+    preview = {}
+    preview_lock = asyncio.Lock()
+
+    @app.get("/api/models")
+    async def models():
+        online = [w for w in workers.values() if w.enabled]
+        if online:
+            catalog = {k:v for w in online for k,v in w.catalog.items()}
+            if not catalog:
+                raise HTTPException(503,"Список недоступен. Можно использовать модель по умолчанию.")
+            return list(catalog.values())
+        async with preview_lock:
+            if not preview:
+                client = factory(directory/"catalog")
+                try:
+                    await client.open()
+                    preview.update(await client.models())
+                except (Problem, TimeoutError, OSError) as exc:
+                    raise HTTPException(503,str(exc) or "Не удалось получить список моделей.")
+                finally:
+                    await client.close()
+            return list(preview.values())
 
     @app.middleware("http")
     async def local_only(req: Request, call_next):
@@ -129,7 +157,7 @@ def create_app(directory, secret, factory=Client, port=PORT, launch=False,accoun
 
     @app.get("/api/chats")
     async def chats():
-        return db.rows("""SELECT c.id,c.title,c.updated,
+        return db.rows("""SELECT c.id,c.title,c.updated,c.project,
             (SELECT state FROM turns WHERE chat=c.id ORDER BY rowid DESC LIMIT 1) state
             FROM chats c ORDER BY updated DESC,c.rowid DESC""")
 
@@ -140,7 +168,16 @@ def create_app(directory, secret, factory=Client, port=PORT, launch=False,accoun
 
     @app.post("/api/send")
     async def send(body: Submission):
+        if body.project:
+            projects.root_for(db,body.project)
         connected={w.id for w in workers.values() if w.enabled and w.client.alive()}
+        if body.effort and not body.model:
+            raise HTTPException(400,"Сначала выберите модель.")
+        if body.model and connected:
+            connected = {key for key in connected if body.model in workers[key].catalog
+                         and (not body.effort or body.effort in workers[key].catalog[body.model]["efforts"])}
+            if not connected:
+                raise HTTPException(409,"Эта модель или уровень рассуждений недоступны. Выберите другие.")
         try:
             turn=db.enqueue(body,connected)
         except Conflict as ex:
@@ -173,9 +210,12 @@ def create_app(directory, secret, factory=Client, port=PORT, launch=False,accoun
             idle = 0
             while True:
                 row = db.turn(key)
-                snapshot = {k: row[k] for k in ("state", "answer", "error","transferred","omitted")}
+                snapshot = {k: row[k] for k in ("state", "answer", "error","transferred","omitted","activity","diff")}
                 if snapshot != last:
-                    yield "data: " + json.dumps(snapshot, ensure_ascii=False) + "\n\n"
+                    payload = snapshot.copy()
+                    if last and last["diff"] == snapshot["diff"]:
+                        payload.pop("diff")
+                    yield "data: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
                     last = snapshot
                     idle = 0
                 elif idle >= 80:
@@ -220,7 +260,7 @@ async def run():
     if os.name=="nt":
         signal=reopen_signal()
         if not signal:
-            print("Relay is already running. Opening another tab.")
+            print("GPT Studio is already running. Opening another tab.")
             return
     with socket.socket() as sock:
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
@@ -228,7 +268,7 @@ async def run():
         sock.bind((HOST, PORT))
         secret=secrets.token_urlsafe(32)
         app = create_app(data, secret, launch=True)
-        print(f"Relay  http://{HOST}:{PORT}   |   Ctrl+C to exit")
+        print(f"GPT Studio  http://{HOST}:{PORT}   |   Ctrl+C to exit")
         server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=PORT, proxy_headers=False,
                                                access_log=False, log_level="critical", ws="none",
                                                timeout_graceful_shutdown=3))
@@ -255,5 +295,5 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         pass
     except OSError:
-        raise SystemExit("Cannot start Relay. Check local port 8766 and folder permissions.")
+        raise SystemExit("Cannot start GPT Studio. Check local port 8766 and folder permissions.")
 

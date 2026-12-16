@@ -4,68 +4,70 @@ import gfm from "remark-gfm";
 import highlight from "rehype-highlight";
 import { Copy, Check, X } from "lucide-react";
 
-export function Logo({ size = 32 }: { size?: number }) {
+import mark from "../../assets/branding/gpt-studio-mark.svg";
+import wordmark from "../../assets/branding/gpt-studio-dark.svg";
+
+export function Logo({ size = 32, full = false }: { size?: number; full?: boolean }) {
   return (
-    <svg width={size} height={size} fill="none" viewBox="0 0 36 36" aria-hidden>
-      <g
-        stroke="currentColor"
-        strokeWidth="4.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M4 20 12 7h15L16 25H8" opacity=".56" />
-        <path d="M10 30 21 12h10l-8 13h-7" />
-      </g>
-    </svg>
+    <img
+      src={full ? wordmark.src : mark.src}
+      alt={full ? "GPT Studio" : ""}
+      width={full ? size * 5 : size}
+      height={size}
+      draggable={false}
+    />
   );
 }
 
-export const Wave = memo(function Wave() {
-  const paths = Array.from({ length: 42 }, (_, i) => {
-    const t = i / 41,
-      bend = Math.sin(t * Math.PI);
-    return (
-      <path
-        key={i}
-        stroke="url(#ink)"
-        strokeWidth={i % 8 === 0 ? 1.2 : 0.78}
-        opacity={0.35 + 0.5 * Math.sin(Math.PI * t)}
-        d={`M0 95 C93 ${79 + t * 50} 119 ${30 + t * 80} ${210 + 25 * bend} ${93 + 34 * bend - 22 * t}
-          S${305 + 40 * t} ${-67 + 284 * t} 398 ${80 - 37 * bend + 19 * t} S519 ${175 - 155 * t} 636 76`}
-      />
-    );
-  });
+// A tiny tabby rests on the top edge of the input until someone starts typing.
+export function DeskCat({ awake }: { awake: boolean }) {
   return (
-    <svg className="wave" viewBox="0 0 636 175" fill="none" aria-hidden>
-      <defs>
-        <linearGradient id="ink">
-          <stop stopColor="#52e8de" stopOpacity="0" />
-          <stop offset=".23" stopColor="#26cfb3" />
-          <stop offset=".47" stopColor="#9bffe3" />
-          <stop offset=".68" stopColor="#44dcd8" />
-          <stop offset=".84" stopColor="#439eee" stopOpacity=".73" />
-          <stop offset="1" stopColor="#3979ce" stopOpacity="0" />
-        </linearGradient>
-        <radialGradient id="halo">
-          <stop stopColor="#2fffc5" stopOpacity=".14" />
-          <stop offset="1" stopColor="#16d7c6" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <ellipse cx="314" cy="87" rx="283" ry="87" fill="url(#halo)" />
-      {paths}
-      {Array.from({ length: 95 }, (_, i) => (
-        <circle
-          key={i}
-          cx={68 + ((i * i * 31 + 73 * i) % 497)}
-          cy={18 + ((i * 239) % 126)}
-          r={i % 9 === 1 ? 1.4 : 0.75}
-          fill="#89f8ed"
-          opacity={0.16 + (i % 6) / 10}
+    <svg
+      className={awake ? "cat awake" : "cat"}
+      width="96"
+      height="44"
+      viewBox="0 0 48 22"
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+    >
+      <g fill="#e49758">
+        <path d="M13 21V12h3V9h4V7h5V6h7v1h4v2h3v3h2v3h1v6z" />
+        <path d="M36 21v-3h7v-2h1v-3h-1v-2h-1V8h3v2h2v7h-1v2h-2v2z" />
+      </g>
+      <path
+        fill="#ad6136"
+        d="M22 8h2v3h-2zM27 6h2v5h-2zM32 7h2v3h-2zM35 9h2v2h-2zM44 13h3v2h-3zM41 18h2v3h-2zM32 14h3v1h-3zM30 15h2v3h-2v2h-3v-1h2v-3h1zM14 18h8v1h7v2H14z"
+      />
+      <path fill="#f3bd83" d="M20 7h5V6h7v1h3v1h-5V7h-3v1h-7zM42 8h3v2h-3z" />
+      <g className="cat-head">
+        <path
+          fill="#efa764"
+          d="M4 20v-1H2v-2H1v-5h1V5h2v1h2v2h2V7h5v1h2V6h2V5h2v7h1v5h-1v2h-2v1z"
         />
-      ))}
+        <path
+          fill="#b76339"
+          d="M3 7h1v1h1v2H3zM18 7h-1v1h-1v2h2zM8 7h1v3H8zM10 7h1v4h-1zM12 7h1v3h-1zM1 13h3v1H1zM17 13h3v1h-3zM1 15h2v1H1zM18 15h2v1h-2z"
+        />
+        <path fill="#ffe1b3" d="M4 17h3v-1h2v-1h3v1h2v1h3v2h-2v1H6v-1H4z" />
+        <path fill="#422c23" d="M9 15h3v1h-1v1h-1v-1H9z" />
+        <path
+          className="sleep"
+          fill="#422c23"
+          d="M5 13h1v1h2v-1h1v1H8v1H6v-1H5zM12 13h1v1h2v-1h1v1h-1v1h-2v-1h-1z"
+        />
+        <path className="eyes" fill="#372921" d="M6 12h2v3H6zM13 12h2v3h-2z" />
+      </g>
+      <path
+        fill="#ffd8a4"
+        d="M3 21v-2h1v-1h4v1h1v2zM14 21v-2h1v-1h5v1h1v2zM30 21v-2h2v-1h3v2h1v1z"
+      />
+      <path
+        fill="#cd8249"
+        d="M5 20h1v1H5zM16 20h1v1h-1zM18 20h1v1h-1zM36 18h2v3h-2z"
+      />
     </svg>
   );
-});
+}
 
 function raw(node: any): string {
   return node?.value ?? (node?.children || []).map(raw).join("");

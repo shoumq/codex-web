@@ -8,61 +8,75 @@ import {
   Search,
   MessageSquare,
   Users,
-  Shuffle,
-  LockKeyhole,
-  CodeXml,
-  PenLine,
-  Languages,
-  Lightbulb,
+  FolderOpen,
+  FolderPlus,
+  Files,
+  Folder,
+  ChartNoAxesColumn,
+  PencilLine,
+  Eye,
+  Keyboard,
+  ChevronRight,
+  CircleUserRound,
+  CircleAlert,
   Square,
   X,
   ChevronDown,
-  Monitor,
   LoaderCircle,
   Maximize2,
   Minimize2,
   CircleHelp,
   SquarePen,
 } from "lucide-react";
-import { Answer, CopyText, Logo, Wave } from "./visual";
-import { api, init, stream, pending, labels, Turn, Chat, Account } from "./api";
+import { Changes } from "./changes";
+import { Limits } from "./limits";
+import dynamic from "next/dynamic";
+import { Answer, CopyText, Logo, DeskCat } from "./visual";
+import {
+  api,
+  init,
+  stream,
+  pending,
+  labels,
+  Turn,
+  Chat,
+  Account,
+  Project,
+  Model,
+  basename,
+} from "./api";
 
-const states: Record<string, string> = {
-  queued: "В очереди",
-  pending: "В работе",
-  streaming: "В работе",
-  done: "Готово",
-  stopped: "Остановлено",
-  error: "Ошибка",
+const Editor = dynamic(() => import("./editor"), { ssr: false });
+const efforts: Record<string, string> = {
+  minimal: "Минимальный",
+  low: "Низкий",
+  medium: "Средний",
+  high: "Высокий",
+  xhigh: "Очень высокий",
+  none: "Без рассуждений",
 };
-const starters = [
-  {
-    icon: CodeXml,
-    label: "Написать код",
-    value: "Напиши код на Python, который ",
-    color: "#6bd6c4",
-  },
-  {
-    icon: PenLine,
-    label: "Найти ошибку",
-    value: "Найди причину ошибки и предложи исправление в коде\n\n",
-    color: "#b9a2ff",
-  },
-  {
-    icon: Lightbulb,
-    label: "Рефакторинг",
-    value: "Упрости этот код, сохранив поведение\n\n",
-    color: "#efc17d",
-  },
-  {
-    icon: Languages,
-    label: "Написать тесты",
-    value: "Напиши тесты для следующей функции\n\n",
-    color: "#87baff",
-  },
-];
+function chatDate(timestamp: number) {
+  const date = new Date(timestamp * 1000);
+  return date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" })
+    : date
+        .toLocaleDateString("ru", { day: "numeric", month: "short" })
+        .replace(".", "");
+}
 
 export default function App() {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [railWidth, resizeRail] = useState<number>();
+  const [folded, setFolded] = useState<string[]>([]);
+  const [folder, setFolder] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [write, setWrite] = useState(true);
+  const [models, setModels] = useState<Model[]>([]);
+  const [model, setModel] = useState("");
+  const [effort, setEffort] = useState("");
+  const [modelError, setModelError] = useState("");
+  const [loading, setLoading] = useState(false);
   const [chats, setChats] = useState<Chat[]>([]);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [chat, setChat] = useState("");
@@ -75,6 +89,12 @@ export default function App() {
   const [query, search] = useState("");
   const [panel, setPanel] = useState(false);
   const [dialog, show] = useState("");
+  const modal = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!dialog) return;
+    modal.current?.showModal();
+    if (dialog === "search") modal.current?.querySelector("input")?.focus();
+  }, [dialog]);
   const [sending, setSending] = useState(false);
 
   const [expanded, expand] = useState(false);
@@ -88,9 +108,69 @@ export default function App() {
   const active = turns.find(pending)?.id;
   const selected = chats.find((c) => c.id === chat);
   const title = selected?.title;
+  const projectId = selected ? selected.project : folder;
+  const project = projects.find((p) => p.id === projectId);
+  const choice = models.find((m) => (model ? m.id === model : m.default));
+  const level = effort || choice?.defaultEffort || "";
+  const available = !loading && !sending && !picking;
   const empty = !turns.length;
   const connected = accounts.filter((p) => p.enabled);
   const ready = connected.length > 0;
+  const onlineIds = connected.map((p) => p.id).join(",");
+  useEffect(() => {
+    init();
+  }, []);
+  useEffect(() => {
+    let ignore = false;
+    api("models")
+      .then((data) => {
+        if (!ignore) {
+          setModels(data);
+          setModelError("");
+        }
+      })
+      .catch((e) => {
+        if (!ignore) setModelError(e.message);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [onlineIds]);
+
+  function reveal(id: string | null) {
+    if (id) setFolded((prev) => prev.filter((key) => key !== id));
+  }
+  async function selectProject(id: string | null) {
+    if (sendingRef.current || loading) return;
+    if (turns.length) {
+      const unsent = draft;
+      await choose();
+      setDraft(unsent);
+    }
+    setFolder(id);
+    reveal(id);
+    setWrite(true);
+    show("");
+    if (window.innerWidth <= 760) setPanel(false);
+    box.current?.focus();
+  }
+  async function pick() {
+    if (picking) return;
+    setPicking(true);
+    setError("");
+    show("");
+    try {
+      const data = await api("projects", {});
+      if (data) {
+        setProjects((prev) => [data, ...prev.filter((p) => p.id !== data.id)]);
+        await selectProject(data.id);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPicking(false);
+    }
+  }
   async function check() {
     try {
       setAccounts((await api("status")).accounts);
@@ -98,7 +178,7 @@ export default function App() {
     } catch (e) {
       setNetwork(
         e instanceof TypeError
-          ? "Связь с Relay потеряна."
+          ? "Связь с GPT Studio потеряна."
           : (e as Error).message,
       );
     }
@@ -121,9 +201,13 @@ export default function App() {
       setChats(await api("chats"));
     } catch {}
   }
-  async function choose(id?: string) {
+  async function choose(id?: string, keep: string | null = projectId) {
     if (sendingRef.current) return;
     const next = id || crypto.randomUUID();
+    setFolder(id ? null : keep);
+    reveal(id ? chats.find((c) => c.id === id)?.project || null : keep);
+    setLoading(!!id);
+    setWrite(true);
     current.current = next;
     setChat(next);
     setTurns([]);
@@ -139,9 +223,19 @@ export default function App() {
       sessionStorage.setItem("chat", id);
       try {
         const rows = await api("chats/" + id);
-        if (current.current === id) setTurns(rows);
+        if (current.current === id) {
+          setTurns(rows);
+          const last = rows.at(-1);
+          if (last) {
+            setWrite(last.access === "workspace-write");
+            setModel(last.model);
+            setEffort(last.effort);
+          }
+        }
       } catch (e) {
         setError((e as Error).message);
+      } finally {
+        if (current.current === id) setLoading(false);
       }
     } else {
       sessionStorage.removeItem("chat");
@@ -149,7 +243,9 @@ export default function App() {
     }
   }
   useEffect(() => {
-    init();
+    api("projects")
+      .then(setProjects)
+      .catch((e) => setError(e.message));
     check();
     list();
     choose(sessionStorage.getItem("chat") || undefined);
@@ -159,6 +255,11 @@ export default function App() {
       list();
     }, 2500);
     function shortcuts(e: KeyboardEvent) {
+      if (document.querySelector("dialog[open]")) return;
+      if (e.key === "F1") {
+        e.preventDefault();
+        show("help");
+      }
       if (e.key === "Escape") {
         show("");
         expand(false);
@@ -169,10 +270,6 @@ export default function App() {
           e.preventDefault();
           show("search");
         }
-        if (e.shiftKey && e.code === "KeyO") {
-          e.preventDefault();
-          choose();
-        }
       }
     }
     window.addEventListener("keydown", shortcuts);
@@ -181,6 +278,17 @@ export default function App() {
       window.removeEventListener("keydown", shortcuts);
     };
   }, []);
+  useEffect(() => {
+    function newChat(e: KeyboardEvent) {
+      if (document.querySelector("dialog[open]")) return;
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === "KeyO") {
+        e.preventDefault();
+        choose();
+      }
+    }
+    window.addEventListener("keydown", newChat);
+    return () => window.removeEventListener("keydown", newChat);
+  }, [projectId]);
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
@@ -228,7 +336,20 @@ export default function App() {
       show("browser");
       return;
     }
-    const body = { chat, id: crypto.randomUUID(), prompt: draft.trim() };
+    if (loading || picking) return;
+    if (model && !choice) {
+      setError("Смените недоступную модель.");
+      return;
+    }
+    const body = {
+      chat,
+      id: crypto.randomUUID(),
+      prompt: draft.trim(),
+      project: projectId,
+      model,
+      effort,
+      access: project && write ? "workspace-write" : "read-only",
+    };
     setError("");
     sendingRef.current = true;
     setSending(true);
@@ -261,10 +382,41 @@ export default function App() {
       await api("stop/" + active, {});
     } catch {
       stopWait(false);
-      setError("Не удалось остановить генерацию. Проверьте подключение к Codex.");
+      setError(
+        "Не удалось остановить генерацию. Проверьте подключение к Codex.",
+      );
     }
   }
-  const message = error || network;
+  const loose = chats.filter((c) => !c.project);
+  function chatRow(c: Chat) {
+    return (
+      <button
+        key={c.id}
+        title={c.title}
+        onClick={() => choose(c.id)}
+        aria-current={c.id === chat ? "page" : undefined}
+        className={"row chat-row " + (c.id === chat ? "selected" : "")}
+      >
+        <span className="truncate">{c.title}</span>
+        {["pending", "streaming", "queued"].includes(c.state) ? (
+          <LoaderCircle
+            size={13}
+            className="animate-spin ml-auto"
+            aria-label="В работе"
+          />
+        ) : c.state === "error" ? (
+          <CircleAlert
+            size={14}
+            className="ml-auto failure"
+            aria-label="Ошибка"
+          />
+        ) : (
+          <time className="ml-auto">{chatDate(c.updated)}</time>
+        )}
+      </button>
+    );
+  }
+  const message = error || network || modelError;
   return (
     <div className="shell flex">
       {panel && (
@@ -274,106 +426,244 @@ export default function App() {
           onClick={() => setPanel(false)}
         />
       )}
-      <aside className={panel ? "open" : ""}>
-        <div className="brand flex items-center">
-          <Logo size={36} />
-          Relay
+      <aside className={panel ? "open" : ""} style={{ width: railWidth }}>
+        <div
+          className="resize"
+          title="Ширина панели · Двойной щелчок для сброса"
+          role="separator"
+          aria-label="Ширина панели"
+          aria-orientation="vertical"
+          tabIndex={0}
+          aria-valuenow={railWidth}
+          aria-valuemin={204}
+          aria-valuemax={460}
+          onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+          onPointerMove={(e) => {
+            if (e.currentTarget.hasPointerCapture(e.pointerId))
+              resizeRail(
+                Math.max(
+                  204,
+                  Math.min(e.clientX, 460, window.innerWidth - 500),
+                ),
+              );
+          }}
+          onDoubleClick={() => resizeRail(undefined)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+              e.preventDefault();
+              const width = e.currentTarget.parentElement!.offsetWidth;
+              resizeRail(
+                Math.max(
+                  204,
+                  Math.min(
+                    width + (e.key === "ArrowLeft" ? -12 : 12),
+                    460,
+                    window.innerWidth - 500,
+                  ),
+                ),
+              );
+            }
+            if (e.key === "Home") resizeRail(undefined);
+          }}
+        />
+
+        <div className="brand">
+          <Logo size={24} full />
           <button
             className="icon ml-auto"
             title="Свернуть панель"
             onClick={() => setPanel(false)}
           >
-            <PanelLeft size={18} />
+            <PanelLeft size={17} />
           </button>
         </div>
-        <button className="new row" onClick={() => choose()}>
-          <Plus size={19} />
-          Новый чат
-          <SquarePen className="ml-auto" size={16} />
-        </button>
-        <button
-          className="row search"
-          onClick={() => {
-            search("");
-            show("search");
-          }}
-        >
-          <Search size={18} />
-          Поиск чатов<kbd className="ml-auto">Ctrl K</kbd>
-        </button>
+        <nav>
+          <button
+            className="row"
+            onClick={() => choose()}
+            title="Новый чат (Ctrl+Shift+O)"
+          >
+            <SquarePen size={17} />
+            Новый чат
+          </button>
+          <button
+            className="row"
+            onClick={() => {
+              search("");
+              show("search");
+            }}
+          >
+            <Search size={17} />
+            Поиск чатов<kbd className="ml-auto">Ctrl K</kbd>
+          </button>
+        </nav>
         <div className="history flex-1 overflow-y-auto">
-          <h3>История</h3>
-          {!chats.length && <p>Здесь появятся ваши чаты</p>}
-          {chats.map((c) => (
-            <button
-              key={c.id}
-              title={c.title}
-              onClick={() => choose(c.id)}
-              className={"row " + (chat === c.id ? "selected" : "")}
-            >
-              <MessageSquare size={15} />
-              <span className="truncate">
-                {c.title}
-                <small className="block text-left text-zinc-500 truncate">
-                  {states[c.state]}
-                </small>
-              </span>
-              {["pending", "streaming", "queued"].includes(c.state) && (
-                <i className="dot ready" />
-              )}
+          <h3>
+            Проекты
+            {!!projects.length && (
+              <button
+                className="icon"
+                title="Открыть папку"
+                aria-label="Открыть папку"
+                disabled={!available}
+                onClick={pick}
+              >
+                <FolderPlus size={16} />
+              </button>
+            )}
+          </h3>
+          {!projects.length && (
+            <button className="row" disabled={!available} onClick={pick}>
+              <FolderPlus size={17} />
+              {picking ? "Выбор папки…" : "Открыть папку"}
             </button>
-          ))}
+          )}
+          {projects.map((p) => {
+            const threads = chats.filter((c) => c.project === p.id);
+            const closed = folded.includes(p.id);
+            return (
+              <div key={p.id} className="project-group">
+                <div
+                  className={
+                    "project-row " +
+                    (p.id === projectId && !title ? "selected" : "")
+                  }
+                >
+                  <button
+                    className="row"
+                    title={p.path}
+                    disabled={!available}
+                    onClick={() => selectProject(p.id)}
+                  >
+                    {p.id === projectId ? (
+                      <FolderOpen size={17} />
+                    ) : (
+                      <Folder size={17} />
+                    )}
+                    <span className="truncate">{basename(p.path)}</span>
+                  </button>
+                  {!!threads.length && (
+                    <button
+                      className="icon"
+                      aria-expanded={!closed}
+                      title={closed ? "Показать чаты" : "Скрыть чаты"}
+                      onClick={() =>
+                        setFolded((prev) =>
+                          closed
+                            ? prev.filter((k) => k !== p.id)
+                            : [...prev, p.id],
+                        )
+                      }
+                    >
+                      {closed ? (
+                        <ChevronRight size={14} />
+                      ) : (
+                        <ChevronDown size={14} />
+                      )}
+                    </button>
+                  )}
+                </div>
+                {!closed && threads.map(chatRow)}
+              </div>
+            );
+          })}
+          {!!loose.length && (
+            <>
+              <h3>{projects.length ? "Без проекта" : "Чаты"}</h3>
+              {loose.map(chatRow)}
+            </>
+          )}
         </div>
-        <button className="row settings" onClick={() => show("browser")}>
-          <Users size={18} />
-          Аккаунты
-          <span className="ml-auto">
-            {connected.length} / {accounts.length}
-          </span>
-        </button>
-        <div className="profile flex items-center gap-3">
-          <span>
-            <Monitor size={18} />
-          </span>
-          <div>
-            Этот компьютер<small>Только Codex CLI</small>
+        {ready && !network && (
+          <div className="rail-limits">
+            {connected.map((account) => (
+              <button
+                key={account.id}
+                onClick={() => show("browser")}
+                className="limit-link"
+                title="Все лимиты и время сброса"
+              >
+                <span className="limit-heading">
+                  {connected.length > 1
+                    ? account.label + " · Остаток"
+                    : "Остаток лимитов"}
+                  <ChevronRight size={13} />
+                </span>
+                <Limits account={account} compact />
+              </button>
+            ))}
           </div>
-          <LockKeyhole className="ml-auto" size={15} />
+        )}
+        <div className="rail-foot">
+          <button className="status row" onClick={() => show("browser")}>
+            <CircleUserRound size={20} />
+            {network
+              ? "Нет связи"
+              : connected.length
+                ? "Аккаунты · " + connected.length
+                : "Войти в ChatGPT"}
+            {ready && <i className="dot ready" />}
+          </button>
+          <button
+            className="icon"
+            title="Справка (F1)"
+            onClick={() => show("help")}
+          >
+            <CircleHelp size={17} />
+          </button>
         </div>
       </aside>
       <main className="relative min-w-0 flex flex-col flex-1">
-        <header className="flex items-center gap-3">
+        <header>
           {!panel && (
             <button
               className="icon"
               title="Открыть панель"
               onClick={() => setPanel(true)}
             >
-              <PanelLeft size={20} />
+              <PanelLeft size={18} />
             </button>
           )}
           <button
-            className="model flex items-center gap-2"
-            onClick={() => show("browser")}
+            className="model"
+            title={project?.path || "Выбрать проект"}
+            onClick={() => (projects.length ? show("projects") : pick())}
+            disabled={!available}
           >
-            Codex CLI
-            <ChevronDown size={16} />
+            {project ? <FolderOpen size={16} /> : <Folder size={16} />}
+            <span className="truncate">
+              {project ? basename(project.path) : "Выбрать проект"}
+            </span>
+            <ChevronDown size={13} />
           </button>
-          {title && <span className="title truncate">{title}</span>}
+          {title && (
+            <>
+              <span className="divider">/</span>
+              <span className="title truncate">{title}</span>
+            </>
+          )}
+          <span className="ml-auto" />
+          {project && (
+            <button className="open-files" onClick={() => setEditing(true)}>
+              <Files size={16} />
+              Файлы
+            </button>
+          )}
+          {!panel && (
+            <button
+              className="icon"
+              title="Аккаунты"
+              onClick={() => show("browser")}
+            >
+              <CircleUserRound size={18} />
+            </button>
+          )}
           <button
-            className="status ml-auto flex items-center gap-2"
-            onClick={() => show("browser")}
+            className="icon"
+            title="Горячие клавиши"
+            onClick={() => show("keys")}
           >
-            <i
-              className={
-                "dot " + (network ? "offline" : connected.length ? "ready" : "")
-              }
-            />
-            {network
-              ? "Нет связи"
-              : connected.length
-                ? "Аккаунты · " + connected.length
-                : "Войти"}
+            <Keyboard size={18} />
           </button>
         </header>
         {!empty && (
@@ -392,9 +682,9 @@ export default function App() {
                 <article key={t.id}>
                   <div className="bubble">{t.prompt}</div>
                   <div className="byline flex gap-2 items-center">
-                    <Logo size={25} />
-                    Codex CLI
-                    <small className="text-zinc-400">{t.label}</small>
+                    <Logo size={19} />
+                    {t.model || "Codex CLI"}
+                    <small className="by-account">{t.label}</small>
                     {t.transferred > 0 && (
                       <small
                         className="transfer-tag"
@@ -406,20 +696,20 @@ export default function App() {
                   </div>
                   {t.omitted > 0 && (
                     <div className="notice">
-                        Из-за размера часть истории сокращена. Затронуто пар
-                        сообщений — {t.omitted}.
+                      Из-за размера часть истории сокращена. Затронуто пар
+                      сообщений — {t.omitted}.
                     </div>
                   )}
                   {t.answer && <Answer text={t.answer} />}
+                  {t.diff && <Changes patch={t.diff} />}
                   {pending(t) ? (
                     <span className="writing">
                       {stopping
                         ? "Останавливаем…"
                         : t.state === "queued"
                           ? "В очереди"
-                          : t.answer
-                            ? "Печатает…"
-                            : "Ожидание ответа…"}
+                          : t.activity ||
+                            (t.answer ? "Печатает…" : "Ожидание ответа…")}
                     </span>
                   ) : (
                     <div className="flex items-center gap-3 mt-2 text-xs text-zinc-400">
@@ -443,12 +733,6 @@ export default function App() {
           }
         >
           <div className="column relative">
-            {empty && (
-              <>
-                <Wave />
-                <h1>Что будем делать?</h1>
-              </>
-            )}
             {scrolled && !empty && (
               <button
                 className="jump icon"
@@ -463,12 +747,22 @@ export default function App() {
                 {message}
               </div>
             )}
+            {empty && (
+              <div className="desk">
+                <h1>{loading ? "Загрузка…" : "Новая задача"}</h1>
+                {!loading && <DeskCat awake={!!draft} />}
+              </div>
+            )}
             <div className={"composer " + (expanded ? "expanded" : "")}>
               <textarea
                 ref={box}
                 aria-label="Сообщение"
                 rows={1}
-                placeholder="Опишите задачу для Codex…"
+                placeholder={
+                  project
+                    ? "Что нужно изменить или проверить?"
+                    : "Опишите задачу или задайте вопрос…"
+                }
                 value={draft}
                 maxLength={60000}
                 onChange={(e) => setDraft(e.target.value)}
@@ -483,16 +777,65 @@ export default function App() {
                   }
                 }}
               />
-              <div className="flex items-center gap-2">
-                <button
-                  className="source max-w-[50%] flex items-center gap-2"
-                  onClick={() => show("browser")}
-                >
-                  <Shuffle size={16} />
+              <div className="controls">
+                <label className="source" title="Модель Codex">
                   <span className="truncate">
-                    {connected.length > 1 ? "Общий контекст" : "Автоматически"}
+                    {model
+                      ? choice?.name || model
+                      : connected.length > 1
+                        ? "Автовыбор модели"
+                        : choice?.name || "Модель"}
                   </span>
-                </button>
+                  <ChevronDown size={13} />
+                  <select
+                    aria-label="Модель"
+                    value={model}
+                    onChange={(e) => {
+                      setModel(e.target.value);
+                      setEffort(
+                        models.find((m) => m.id === e.target.value)
+                          ?.defaultEffort || "",
+                      );
+                      setError("");
+                    }}
+                  >
+                    <option value="">По умолчанию</option>
+                    {model && !choice && (
+                      <option disabled value={model}>
+                        {model} недоступна
+                      </option>
+                    )}
+                    {models.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {!!choice?.efforts.length &&
+                  (model || connected.length <= 1) && (
+                    <label className="source" title="Уровень рассуждений">
+                      <ChartNoAxesColumn size={15} />
+                      <span className="truncate">
+                        {efforts[level] || level || "Авто"}
+                      </span>
+                      <ChevronDown size={13} />
+                      <select
+                        aria-label="Уровень рассуждений"
+                        value={level}
+                        onChange={(e) => {
+                          setModel(choice.id);
+                          setEffort(e.target.value);
+                        }}
+                      >
+                        {choice.efforts.map((v) => (
+                          <option key={v} value={v}>
+                            {efforts[v] || v}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                 <span className="flex-1" />
                 {draft.length > 5000 && <small>{draft.length} / 60000</small>}
                 <button
@@ -518,58 +861,86 @@ export default function App() {
                   <button
                     className="send"
                     aria-label="Отправить"
-                    disabled={!draft.trim() || sending}
+                    disabled={!draft.trim() || sending || loading || picking}
                     onClick={send}
                   >
-                    <ArrowUp size={22} strokeWidth={2.4} />
+                    <ArrowUp size={19} strokeWidth={2.25} />
                   </button>
                 )}
               </div>
             </div>
-            {empty && (
-              <div className="chips flex flex-wrap justify-center gap-2">
-                {starters.map(({ icon: Icon, label, value, color }) => (
-                  <button
-                    className="flex gap-2 items-center"
-                    key={label}
-                    onClick={() => {
-                      setDraft((prev) => prev + value);
-                      box.current?.focus();
-                    }}
+            <div className="under">
+              {project && (
+                <label className="source" title="Разрешения Codex">
+                  {write ? <PencilLine size={15} /> : <Eye size={16} />}
+                  <span className="truncate">
+                    {write ? "Правки в проекте" : "Только чтение"}
+                  </span>
+                  <ChevronDown size={13} />
+                  <select
+                    aria-label="Разрешения Codex"
+                    value={write ? "write" : "read"}
+                    onChange={(e) => setWrite(e.target.value === "write")}
                   >
-                    <Icon size={16} color={color} />
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
+                    <option value="write">Правки в проекте</option>
+                    <option value="read">Только чтение</option>
+                  </select>
+                </label>
+              )}
+
+              {!project && <span>Чат без проекта</span>}
+              {connected.length > 1 && (
+                <button onClick={() => show("browser")}>Общая история</button>
+              )}
+              {empty && (
+                <button
+                  className="keyhint ml-auto"
+                  title="Горячие клавиши"
+                  onClick={() => show("keys")}
+                >
+                  <kbd>Shift</kbd>
+                  <kbd>Enter</kbd> новая строка
+                </button>
+              )}
+            </div>
           </div>
         </div>
-        <footer className="flex items-center justify-center gap-2">
-          <LockKeyhole size={13} />
-          Общий контекст для подключённых аккаунтов
-          <button className="icon" title="Помощь" onClick={() => show("help")}>
-            <CircleHelp size={17} />
-          </button>
-        </footer>
       </main>
+      {editing && project && (
+        <Editor
+          project={project}
+          close={() => setEditing(false)}
+          mention={(path) => {
+            setDraft(
+              (prev) =>
+                prev + (prev ? " " : "") + "@" + JSON.stringify(path) + " ",
+            );
+            setEditing(false);
+            box.current?.focus();
+          }}
+        />
+      )}
       {dialog && (
-        <div
-          className="overlay flex items-center justify-center"
+        <dialog
+          ref={modal}
+          onCancel={() => show("")}
+          aria-labelledby="modal-heading"
+          className="overlay"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) show("");
           }}
         >
-          <section role="dialog" aria-modal="true">
+          <section>
             <div className="flex items-center justify-between mb-4">
-              <h2>
+              <h2 id="modal-heading">
                 {
                   {
                     browser: "Аккаунты ChatGPT",
+                    keys: "Горячие клавиши",
 
                     search: "Поиск чатов",
-                    settings: "Настройки",
-                    help: "Как пользоваться Relay",
+                    projects: "Выбрать проект",
+                    help: "Как пользоваться GPT Studio",
                   }[dialog]
                 }
               </h2>
@@ -580,9 +951,9 @@ export default function App() {
             {dialog === "search" ? (
               <>
                 <input
-                  autoFocus
                   value={query}
                   onChange={(e) => search(e.target.value)}
+                  aria-label="Название чата"
                   placeholder="Название чата"
                 />
                 {chats
@@ -605,14 +976,71 @@ export default function App() {
               </>
             ) : (
               <>
+                {dialog === "keys" && (
+                  <dl className="keys">
+                    {[
+                      ["Новый чат", "Ctrl Shift O"],
+                      ["Поиск чатов", "Ctrl K"],
+                      ["Отправить сообщение", "Enter"],
+                      ["Новая строка", "Shift Enter"],
+                      ["Сохранить файл", "Ctrl S"],
+                      ["Найти в файле", "Ctrl F"],
+                      ["Справка", "F1"],
+                      ["Закрыть окно диалога", "Esc"],
+                    ].map(([label, keys]) => (
+                      <div key={label}>
+                        <dt>{label}</dt>
+                        <dd>
+                          {keys.split(" ").map((key) => (
+                            <kbd key={key}>{key}</kbd>
+                          ))}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+                {dialog === "projects" && (
+                  <>
+                    <p>
+                      При смене папки откроется новый чат. Codex сможет менять
+                      файлы в выбранном проекте.
+                    </p>
+                    <button className="row" onClick={pick}>
+                      <FolderPlus size={17} />
+                      Открыть папку
+                    </button>
+                    <button className="row" onClick={() => selectProject(null)}>
+                      <MessageSquare size={17} />
+                      Без проекта
+                    </button>
+                    {projects.map((p) => (
+                      <button
+                        className="row"
+                        key={p.id}
+                        onClick={() => selectProject(p.id)}
+                      >
+                        <Folder size={16} />
+                        <span className="truncate" title={p.path}>
+                          {p.path}
+                        </span>
+                      </button>
+                    ))}
+                  </>
+                )}
                 {dialog === "help" && (
                   <>
                     <p>
                       Сообщения отправляются по очереди через ваши аккаунты в
-                      Codex CLI. Relay хранит историю на этом компьютере и
+                      Codex CLI. GPT Studio хранит историю на этом компьютере и
                       передаёт следующему аккаунту пропущенные сообщения
-                      текущего чата. Файлы и окружения Codex остаются
-                      раздельными.
+                      текущего чата. Все включённые аккаунты с выбранной моделью
+                      могут получить доступ к файлам проекта.
+                    </p>
+                    <p>
+                      Откройте папку, чтобы Codex мог вносить правки. Для
+                      анализа без записи выберите «Только чтение». Эта настройка
+                      действует на Codex, вручную файлы можно сохранять в обоих
+                      режимах.
                     </p>
                     <p>
                       Enter отправляет запрос. Shift + Enter добавляет строку.
@@ -626,8 +1054,9 @@ export default function App() {
                 {dialog === "browser" && (
                   <>
                     <p>
-                      Войдите в свои аккаунты по одному. Relay будет чередовать
-                      их с каждым сообщением, в том числе в одном чате.
+                      {accounts.length
+                        ? "Запросы распределяются по очереди между активными аккаунтами."
+                        : "Войдите через браузер. После авторизации вернитесь в GPT Studio."}
                     </p>
                     <div className="account-list">
                       {accounts.map((p) => (
@@ -661,9 +1090,18 @@ export default function App() {
                               />
                             ) : (
                               <button
-                                disabled={!!working || !!p.active || p.state==="opening"}
+                                disabled={
+                                  !!working ||
+                                  !!p.active ||
+                                  p.state === "opening"
+                                }
                                 onClick={() =>
-                                  manage(p.id, p.enabled || p.state==="login" ? "pause" : "open")
+                                  manage(
+                                    p.id,
+                                    p.enabled || p.state === "login"
+                                      ? "pause"
+                                      : "open",
+                                  )
                                 }
                               >
                                 {p.enabled
@@ -676,6 +1114,9 @@ export default function App() {
                               </button>
                             )}
                           </div>
+                          {(p.enabled || p.limits?.length > 0) && (
+                            <Limits account={p} />
+                          )}
                           {p.message && !p.enabled && <p>{p.message}</p>}
                         </div>
                       ))}
@@ -687,7 +1128,13 @@ export default function App() {
                     )}
                     <button
                       className="primary w-full mt-4"
-                      disabled={!!network || !!working || accounts.some(p=>["opening","login"].includes(p.state))}
+                      disabled={
+                        !!network ||
+                        !!working ||
+                        accounts.some((p) =>
+                          ["opening", "login"].includes(p.state),
+                        )
+                      }
                       onClick={() => manage("", "open")}
                     >
                       {working === "add" ? (
@@ -695,21 +1142,21 @@ export default function App() {
                       ) : (
                         <Plus size={17} />
                       )}
-                      Добавить аккаунт
+                      {accounts.length
+                        ? "Добавить аккаунт"
+                        : "Войти через ChatGPT"}
                     </button>
                     <p className="sharing-note">
-                      Только Codex CLI. Все подключённые аккаунты могут получить
-                      текст текущей переписки. Входите только в свои аккаунты с
-                      подходящими правами.
+                      Все подключённые аккаунты могут получить переписку и
+                      данные проекта.
                     </p>
                   </>
                 )}
               </>
             )}
           </section>
-        </div>
+        </dialog>
       )}
     </div>
   );
 }
-
