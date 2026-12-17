@@ -1,10 +1,10 @@
 """Authenticated background downloads. Only a normal desktop exit installs a release."""
-import base64
 import ctypes
 import os
 from pathlib import Path
 import platform
 import plistlib
+import shutil
 import ssl
 import subprocess
 import sys
@@ -69,23 +69,11 @@ def install_mac(bundle, archive, version):
 
 
 def install_windows(package, digest):
-    # The embedded Python and its DLLs must be unlocked before Windows Installer runs.
-    system = Path(os.environ["SystemRoot"])/"System32"
-    script = r"""
-$ErrorActionPreference = 'Stop'
-$parent = Get-Process -Id $env:STUDIO_PID -ErrorAction SilentlyContinue
-if ($parent) { $parent.WaitForExit() }
-$msi = $env:STUDIO_MSI
-if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $env:STUDIO_DIGEST) { exit 1 }
-$log = Join-Path (Split-Path -LiteralPath $msi) 'install.log'
-$job = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -Wait -PassThru -ArgumentList ('/i "' + $msi + '" /qn /norestart MSIRESTARTMANAGERCONTROL=Disable REBOOT=ReallySuppress /L*v "' + $log + '"')
-if ($job.ExitCode -eq 0) { Remove-Item -LiteralPath $msi }
-exit $job.ExitCode
-"""
-    subprocess.Popen([system/"WindowsPowerShell/v1.0/powershell.exe", "-NoProfile", "-NonInteractive",
-                      "-EncodedCommand", base64.b64encode(script.encode("utf-16le")).decode("ascii")],
-                     env=dict(os.environ, STUDIO_PID=str(os.getpid()), STUDIO_MSI=str(package),
-                              STUDIO_DIGEST=digest), cwd=package.parent, creationflags=subprocess.CREATE_NO_WINDOW,
+    # Run outside the installation directory so MSI can replace all locked files.
+    helper = package.parent/"studio-apply.exe"
+    shutil.copyfile(Path(__file__).with_name(helper.name), helper)
+    subprocess.Popen([helper, str(os.getpid()), package, digest], cwd=package.parent,
+                     creationflags=subprocess.CREATE_NO_WINDOW,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

@@ -35,6 +35,8 @@ def build():
                     data.extract(name,tmp)
         for filename in ["accounts.py","storage.py","desktop.py","codex_client.py","projects.py","server.py","updates.py","studio_release.py","studio_version.txt","relay.ico"]:
             shutil.copyfile(ROOT/filename,root/filename)
+        subprocess.run(["go","build","-trimpath","-ldflags=-H windowsgui -s -w",
+                        "-o",root/"studio-apply.exe",ROOT/"packaging/apply_windows.go"],check=True)
         wix=ET.Element("Wix",xmlns="http://schemas.microsoft.com/wix/2006/wi")
         product=add(wix,"Product",Id="*",Name="GPT Studio",Language="1049",Codepage="1251",
                     Version=VERSION,Manufacturer="GPT Studio",UpgradeCode=str(UPGRADE))

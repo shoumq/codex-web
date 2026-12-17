@@ -139,6 +139,12 @@ def build(arch, uv, rcodesign):
                     archive.writestr(entry,file.read_bytes(),compress_type=ZIP_DEFLATED,compresslevel=6)
     with ZipFile(output) as archive:
         assert archive.testzip() is None
+        seal = plistlib.loads(archive.read(APP+"_CodeSignature/CodeResources"))["files2"]
+        if not seal["MacOS/python3.13"]["cdhash"] or "Resources/Studio.icns" not in seal:
+            raise ValueError("Missing Mac signature entries")
+        for path, entry in seal.items():
+            if "hash2" in entry and hashlib.sha256(archive.read(APP+path)).digest() != entry["hash2"]:
+                raise ValueError("Broken resource seal: "+path)
         for path in ("MacOS/python3.13","MacOS/Relay"):
             assert archive.getinfo(APP+path).external_attr>>16 & 0o111
         for path in ("desktop.py","frontend/out/index.html","webview/platforms/cocoa.py",

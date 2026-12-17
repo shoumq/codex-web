@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-26]
+        os: [windows-2025, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -42,20 +42,19 @@ jobs:
         if: runner.os == 'Windows'
         run: python tests/windows_upgrade.py
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: runner.os == 'macOS'
+        if: runner.os == 'Linux'
         with:
           go-version: '1.26.x'
           cache: false
       - name: Build and verify both Mac architectures
-        if: runner.os == 'macOS'
+        if: runner.os == 'Linux'
         run: |
           python -m pip install uv==0.13.17
-          python packaging/macos.py
-          for archive in dist/downloads/*.zip; do
-            dir=$(mktemp -d)
-            ditto -x -k "$archive" "$dir"
-            codesign --verify --deep --strict --verbose "$dir/GPT Studio.app"
-          done
+          signer=apple-codesign-0.29.0-x86_64-unknown-linux-musl
+          curl -fsSL --retry 3 "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/$signer.tar.gz" -o signer.tar.gz
+          echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  signer.tar.gz" | sha256sum -c -
+          tar xzf signer.tar.gz "$signer/rcodesign"
+          python packaging/macos.py --rcodesign "$PWD/$signer/rcodesign"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ runner.os }}

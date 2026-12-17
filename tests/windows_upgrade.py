@@ -45,7 +45,10 @@ updates.install_windows(Path(sys.argv[1]), sys.argv[2])
 """
     subprocess.run([python, "-B", "-c", code, candidate, describe(candidate)["sha256"]], cwd=app, check=True)
     for _ in range(120):
+        if (folder/"apply-error.log").exists():
+            sys.exit((folder/"apply-error.log").read_text())
         if not candidate.exists():
+            time.sleep(1)
             break
         time.sleep(1)
     else:
