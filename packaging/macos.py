@@ -67,7 +67,7 @@ def build(arch, uv, rcodesign):
     name=f"cpython-{PYTHON}%2B{BUILD}-{target}-install_only_stripped.tar.gz"
     tar=CACHE/name
     if not tar.exists():
-        url=f"https://releases.astral.sh/github/python-build-standalone/releases/download/{BUILD}/{name}"
+        url=f"https://github.com/astral-sh/python-build-standalone/releases/download/{BUILD}/{name}"
         urllib.request.urlretrieve(url,tar)
     if hashlib.sha256(tar.read_bytes()).hexdigest()!=digest:
         raise ValueError(f"Incorrect Python checksum for {arch}")
