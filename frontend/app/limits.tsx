@@ -39,7 +39,7 @@ function Bar({
     remaining.toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + "%";
   return (
     <span className="limit-row" title={hint || undefined}>
-      <span className="period">{period(limit)}</span>
+      <span className="period">{!compact && limit.minutes === 300 ? "5 часов" : period(limit)}</span>
       {!compact && <span className="reset">{hint}</span>}
       {expired ? (
         <span className="limit-track" />
@@ -78,7 +78,7 @@ export function Limits({
         <span className="limit-group" key={i}>
           {(!compact || group.name.toLowerCase() !== "codex") && (
             <span className="limit-name">
-              {compact ? group.name : group.name + " · остаток"}
+              {compact ? group.name : "Остаток лимитов " + group.name}
             </span>
           )}
           {group.windows.map((limit) => (

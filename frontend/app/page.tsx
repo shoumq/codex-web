@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import {
+  Sun,
+  Moon,
   ArrowUp,
   ArrowDown,
   PanelLeft,
-  Plus,
   Search,
   MessageSquare,
-  Users,
   FolderOpen,
   FolderPlus,
   Files,
@@ -29,6 +29,7 @@ import {
   SquarePen,
 } from "lucide-react";
 import { Changes } from "./changes";
+import { Accounts } from "./accounts";
 import { Limits } from "./limits";
 import dynamic from "next/dynamic";
 import { Answer, CopyText, Logo, DeskCat } from "./visual";
@@ -37,7 +38,6 @@ import {
   init,
   stream,
   pending,
-  labels,
   Turn,
   Chat,
   Account,
@@ -62,6 +62,52 @@ function chatDate(timestamp: number) {
     : date
         .toLocaleDateString("ru", { day: "numeric", month: "short" })
         .replace(".", "");
+}
+
+function ThemeToggle() {
+  const [light, setLight] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setLight(document.documentElement.dataset.theme === "light");
+  }, []);
+
+  async function toggle() {
+    const theme = light ? "dark" : "light";
+    document.documentElement.dataset.theme = theme;
+    // Keep button text and backgrounds in sync even when WebKit pauses animations.
+    for (const animation of document.getAnimations()) {
+      if (animation instanceof CSSTransition) animation.finish();
+    }
+    setLight(!light);
+    setSaving(true);
+    setError("");
+    try {
+      await api("appearance", { theme });
+    } catch {
+      setError("Не удалось сохранить тему.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      {error && <span role="alert" className="failure text-xs">{error}</span>}
+      <button
+        type="button"
+        className="icon theme-toggle"
+        role="switch"
+        aria-label="Светлая тема"
+        aria-checked={light}
+        title={light ? "Включить тёмную тему" : "Включить светлую тему"}
+        disabled={saving}
+        onClick={toggle}
+      >
+        {light ? <Moon size={18} /> : <Sun size={18} />}
+      </button>
+    </>
+  );
 }
 
 export default function App() {
@@ -90,9 +136,14 @@ export default function App() {
   const [panel, setPanel] = useState(false);
   const [dialog, show] = useState("");
   const modal = useRef<HTMLDialogElement>(null);
+  const selectedAccount = useRef<string | null>(null);
   useEffect(() => {
     if (!dialog) return;
     modal.current?.showModal();
+    if (dialog === "browser" && selectedAccount.current) {
+      document.getElementById("account-" + selectedAccount.current)?.scrollIntoView({ block: "nearest" });
+      selectedAccount.current = null;
+    }
     if (dialog === "search") modal.current?.querySelector("input")?.focus();
   }, [dialog]);
   const [sending, setSending] = useState(false);
@@ -579,7 +630,10 @@ export default function App() {
             {connected.map((account) => (
               <button
                 key={account.id}
-                onClick={() => show("browser")}
+                onClick={() => {
+                  selectedAccount.current = account.id;
+                  show("browser");
+                }}
                 className="limit-link"
                 title="Все лимиты и время сброса"
               >
@@ -658,6 +712,7 @@ export default function App() {
               <CircleUserRound size={18} />
             </button>
           )}
+          <ThemeToggle />
           <button
             className="icon"
             title="Горячие клавиши"
@@ -712,7 +767,7 @@ export default function App() {
                             (t.answer ? "Печатает…" : "Ожидание ответа…")}
                     </span>
                   ) : (
-                    <div className="flex items-center gap-3 mt-2 text-xs text-zinc-400">
+                    <div className="flex items-center gap-3 mt-2 text-xs text-[var(--muted)]">
                       {t.answer && <CopyText text={t.answer} />}
                       {t.state === "stopped" && "Остановлено"}
                     </div>
@@ -930,8 +985,8 @@ export default function App() {
             if (e.target === e.currentTarget) show("");
           }}
         >
-          <section>
-            <div className="flex items-center justify-between mb-4">
+          <section className={dialog === "browser" ? "accounts-panel" : undefined}>
+            <div className="modal-title flex items-center justify-between mb-4">
               <h2 id="modal-heading">
                 {
                   {
@@ -1052,105 +1107,13 @@ export default function App() {
                   </>
                 )}
                 {dialog === "browser" && (
-                  <>
-                    <p>
-                      {accounts.length
-                        ? "Запросы распределяются по очереди между активными аккаунтами."
-                        : "Войдите через браузер. После авторизации вернитесь в GPT Studio."}
-                    </p>
-                    <div className="account-list">
-                      {accounts.map((p) => (
-                        <div key={p.id} className="account">
-                          <div className="flex items-center gap-3">
-                            <span className="avatar">
-                              <Users size={17} />
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <strong className="block truncate">
-                                {p.label}
-                              </strong>
-                              <div className="flex items-center gap-2 text-xs mt-1 text-zinc-400">
-                                <i
-                                  className={
-                                    "dot " + (p.enabled ? "ready" : p.state)
-                                  }
-                                />
-                                {p.active
-                                  ? "Отвечает"
-                                  : p.enabled
-                                    ? "В сети"
-                                    : labels[p.state] || "Ожидание"}
-                                {p.assigned > 0 && " · Запросов " + p.assigned}
-                              </div>
-                            </div>
-                            {working === p.id ? (
-                              <LoaderCircle
-                                className="animate-spin"
-                                size={16}
-                              />
-                            ) : (
-                              <button
-                                disabled={
-                                  !!working ||
-                                  !!p.active ||
-                                  p.state === "opening"
-                                }
-                                onClick={() =>
-                                  manage(
-                                    p.id,
-                                    p.enabled || p.state === "login"
-                                      ? "pause"
-                                      : "open",
-                                  )
-                                }
-                              >
-                                {p.enabled
-                                  ? "Пауза"
-                                  : p.state === "login"
-                                    ? "Отмена"
-                                    : p.state === "paused"
-                                      ? "Вернуть"
-                                      : "Войти"}
-                              </button>
-                            )}
-                          </div>
-                          {(p.enabled || p.limits?.length > 0) && (
-                            <Limits account={p} />
-                          )}
-                          {p.message && !p.enabled && <p>{p.message}</p>}
-                        </div>
-                      ))}
-                    </div>
-                    {warning && (
-                      <div className="notice" role="alert">
-                        {warning}
-                      </div>
-                    )}
-                    <button
-                      className="primary w-full mt-4"
-                      disabled={
-                        !!network ||
-                        !!working ||
-                        accounts.some((p) =>
-                          ["opening", "login"].includes(p.state),
-                        )
-                      }
-                      onClick={() => manage("", "open")}
-                    >
-                      {working === "add" ? (
-                        <LoaderCircle className="animate-spin" size={16} />
-                      ) : (
-                        <Plus size={17} />
-                      )}
-                      {accounts.length
-                        ? "Добавить аккаунт"
-                        : "Войти через ChatGPT"}
-                    </button>
-                    <p className="sharing-note">
-                      Все подключённые аккаунты могут получить переписку и
-                      данные проекта.
-                    </p>
-                  </>
+                  <Accounts
+                    accounts={accounts}
+                    working={working}
+                    network={network}
+                    warning={warning}
+                    manage={manage}
+                  />
                 )}
               </>
             )}

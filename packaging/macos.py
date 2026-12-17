@@ -1,11 +1,14 @@
-"""Assemble the Finder application and verify native binary architecture on any host."""
+"""Assemble, ad-hoc sign and verify the Finder application before archiving."""
+import argparse
 from pathlib import Path
 import hashlib
 import os
 import plistlib
 import struct
 import subprocess
+import sys
 import tarfile
+import tempfile
 import urllib.request
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
@@ -32,7 +35,33 @@ def mac_binary(data,cpu):
     return False
 
 
-def build(arch):
+def prepare_site(arch, site, uv):
+    deps = [line for line in (ROOT/"requirements.txt").read_text().splitlines()
+            if line and not line.startswith("pythonnet")]
+    deps.extend(["pyobjc-core==13.1", "bottle==0.13.5", "proxy-tools==0.1.0"])
+    wheels = ROOT/".local/wheels"
+    if not (wheels/"proxy_tools-0.1.0-py3-none-any.whl").exists():
+        subprocess.run([sys.executable, "-m", "pip", "wheel", "--no-deps", "-w", wheels,
+                        "proxy-tools==0.1.0"], check=True)
+    subprocess.run([uv, "pip", "install", "--only-binary=:all:", "--python-version", "3.13",
+                    "--find-links", wheels, "--python-platform", arch+"-apple-darwin",
+                    "--target", site, *deps], check=True)
+
+
+def sign_app(app, rcodesign):
+    # The Go linker's signature covers only Relay. Seal the entire bundle last.
+    if rcodesign:
+        subprocess.run([rcodesign, "sign", app], check=True)
+    else:
+        contents = app/"Contents"
+        native = [contents/"MacOS/python3.13", *contents.rglob("*.so"), *contents.rglob("*.dylib")]
+        subprocess.run(["codesign", "--force", "--sign", "-", *native], check=True)
+        subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
+    if sys.platform == "darwin":
+        subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+
+
+def build(arch, uv, rcodesign):
     goarch,label,cpu,digest=TARGETS[arch]
     target=arch+"-apple-darwin"
     name=f"cpython-{PYTHON}%2B{BUILD}-{target}-install_only_stripped.tar.gz"
@@ -45,7 +74,6 @@ def build(arch):
     launcher=CACHE/("Relay-"+goarch)
     env=dict(os.environ,GOOS="darwin",CGO_ENABLED="0",GOARCH=goarch)
     subprocess.run(["go","build","-trimpath","-o",launcher,ROOT/"packaging/launcher.go"],env=env,check=True)
-    site=CACHE/arch/"site"
     info=dict(CFBundleName="GPT Studio",CFBundleDisplayName="GPT Studio",
               CFBundleIdentifier="com.eder4ik.relaydesktop",CFBundleExecutable="Relay",
               CFBundlePackageType="APPL",CFBundleInfoDictionaryVersion="6.0",
@@ -53,17 +81,22 @@ def build(arch):
               NSHighResolutionCapable=True,LSMinimumSystemVersion="13.0",
               NSAppTransportSecurity={"NSAllowsLocalNetworking":True})
     output=DIST/f"GPT-Studio-macOS-{label}.zip"
-    with ZipFile(output,"w") as archive:
-        def add(path,data,executable=False):
-            if ".." in path.split("/") or path.startswith("/") or APP+path in archive.NameToInfo:
+    with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+        site = Path(tmp)/"site"
+        prepare_site(arch, site, uv)
+        contents = Path(tmp)/APP
+        def add(path, data, executable=False):
+            if ".." in path.split("/") or path.startswith("/") or "\\" in path or ":" in path:
                 raise ValueError(path)
             if executable or path.endswith((".so",".dylib")):
                 if not mac_binary(data,cpu):
                     raise ValueError("Wrong Mach-O architecture: "+path)
-            entry=ZipInfo(APP+path,date_time=(2026,12,17,0,0,0))
-            entry.create_system=3
-            entry.external_attr=(0o100755 if executable else 0o100644)<<16
-            archive.writestr(entry,data,compress_type=ZIP_DEFLATED,compresslevel=6)
+            file = contents/path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            with file.open("xb") as stream:
+                stream.write(data)
+            if executable:
+                file.chmod(0o755)
 
         add("Info.plist",plistlib.dumps(info))
         add("Resources/Studio.icns",(ROOT/"assets/branding/gpt-studio.icns").read_bytes())
@@ -91,6 +124,18 @@ def build(arch):
         for f in sorted((ROOT/"frontend/out").rglob("*")):
             if f.is_file():
                 add(SITE+f.relative_to(ROOT).as_posix(),f.read_bytes())
+
+        sign_app(contents.parent, rcodesign)
+        if not (contents/"_CodeSignature/CodeResources").is_file():
+            raise ValueError("Missing macOS bundle signature")
+        with ZipFile(output,"w") as archive:
+            for file in sorted(contents.rglob("*")):
+                if file.is_file():
+                    path = file.relative_to(contents).as_posix()
+                    entry = ZipInfo(APP+path,date_time=(2026,12,17,0,0,0))
+                    entry.create_system = 3
+                    entry.external_attr = (0o100755 if path.startswith("MacOS/") else 0o100644)<<16
+                    archive.writestr(entry,file.read_bytes(),compress_type=ZIP_DEFLATED,compresslevel=6)
     with ZipFile(output) as archive:
         assert archive.testzip() is None
         for path in ("MacOS/python3.13","MacOS/Relay"):
@@ -108,5 +153,12 @@ def build(arch):
 if __name__=="__main__":
     DIST.mkdir(parents=True,exist_ok=True)
     CACHE.mkdir(parents=True,exist_ok=True)
-    for arch in TARGETS:
-        build(arch)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--arch", choices=TARGETS)
+    parser.add_argument("--uv", default="uv")
+    parser.add_argument("--rcodesign", default=None if sys.platform=="darwin" else "rcodesign")
+    args = parser.parse_args()
+    if not (ROOT/"frontend/out/index.html").is_file():
+        parser.error("Build frontend/out first")
+    for arch in [args.arch] if args.arch else TARGETS:
+        build(arch, args.uv, args.rcodesign)

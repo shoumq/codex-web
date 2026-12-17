@@ -1,8 +1,9 @@
 import "@fontsource-variable/manrope/index.css";
-import "highlight.js/styles/github-dark.css";
+import "highlight.js/styles/github-adaptive.css";
 import "./style.css";
 import "./desktop.css";
 import "./limits.css";
+import "./accounts.css";
 import mark from "../../assets/branding/gpt-studio-mark.svg";
 
 export const metadata = {
@@ -12,7 +13,7 @@ export const metadata = {
 };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ru">
+    <html lang="ru" data-theme="dark" suppressHydrationWarning>
       <body>{children}</body>
     </html>
   );

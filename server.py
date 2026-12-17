@@ -10,7 +10,7 @@ from typing import Annotated
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import PlainTextResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
@@ -24,6 +24,19 @@ from typing import Literal
 HOST, PORT = "127.0.0.1", 8766
 WEB = Path(__file__).parent / "frontend" / "out"
 Key = Annotated[str, StringConstraints(pattern=r"^[a-f0-9-]{36}$")]
+
+
+class Appearance(BaseModel):
+    theme: Literal["light", "dark"]
+
+
+def read_theme(directory):
+    try:
+        if (directory/"theme").read_bytes() == b"light":
+            return "light"
+    except OSError:
+        pass
+    return "dark"
 
 
 class Submission(BaseModel):
@@ -75,6 +88,22 @@ def create_app(directory, secret, factory=Client, port=PORT, launch=False,accoun
     projects.mount(app, db, picker)
     preview = {}
     preview_lock = asyncio.Lock()
+
+    @app.get("/")
+    @app.get("/index.html")
+    async def index():
+        # The private WebView gets a new origin on every launch. Render the
+        # saved theme before first paint, independent of browser storage.
+        html = (WEB/"index.html").read_text(encoding="utf-8")
+        return HTMLResponse(html.replace('data-theme="dark"', f'data-theme="{read_theme(directory)}"', 1))
+
+    @app.post("/api/appearance")
+    async def appearance(body: Appearance):
+        try:
+            (directory/"theme").write_text(body.theme, encoding="ascii")
+        except OSError as exc:
+            raise HTTPException(500, "Не удалось сохранить тему.") from exc
+        return body
 
     @app.get("/api/models")
     async def models():

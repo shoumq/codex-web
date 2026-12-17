@@ -4,7 +4,9 @@
 
 ## Установка
 
-В папке `dist/downloads` доступны MSI для Windows x64, отдельные архивы приложения для Apple Silicon и Intel, инструкция и файл SHA256SUMS.txt. [Инструкция по установке](packaging/INSTALL.txt). Пакеты не подписаны сертификатом издателя, не проходили нотаризацию Apple. Проверка macOS ограничена структурой пакетов и архитектурой исполняемых файлов.
+В папке `dist/downloads` доступны MSI для Windows x64, отдельные архивы приложения для Apple Silicon и Intel, инструкция и файл SHA256SUMS.txt. [Инструкция по установке](packaging/INSTALL.txt). У пакетов нет сертификата издателя. Сборки macOS имеют локальную подпись (ad hoc) и не прошли нотаризацию Apple. macOS может заблокировать запуск скачанной копии.
+
+Кнопка с солнцем или луной в правом верхнем углу переключает светлую и тёмную темы. Приложение запоминает выбор на этом компьютере.
 
 ## Как начать с переносимой версией Windows
 
@@ -55,9 +57,32 @@ python package.py
 
 Результат находится в dist\Relay и dist\GPT-Studio-Windows-x64.zip. Командный файл запускает desktop.py через подписанный pythonw.exe из комплекта.
 
-Для пересборки пакетов Windows и macOS на Windows выполните `build.bat`, затем `.\packaging\build.ps1`. Понадобятся Python 3.13 или новее с pip, Go и uv. Скрипт загружает WiX и встраиваемый Python, сверяет контрольные суммы и помещает результат в `dist/downloads`. Закройте запущенную переносимую сборку перед пересборкой. Публикация на сервер выполняется отдельно.
+Для пересборки пакетов Windows и macOS на Windows выполните `build.bat`, затем `.\packaging\build.ps1`. Понадобятся Python 3.13 или новее с pip, Go и uv. Скрипт загружает WiX, rcodesign и встраиваемый Python, сверяет контрольные суммы и помещает результат в `dist/downloads`. Закройте запущенную переносимую сборку перед пересборкой. Публикация на сервер выполняется отдельно.
+
+### Локальная сборка на Mac
+
+Нужны Node.js с npm, Go, Python 3.12 или новее с pip, uv и утилита codesign. Из корня проекта выполните
+
+~~~sh
+(cd frontend && npx --yes pnpm@11.25.0 install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts && npm run build)
+python3 packaging/macos.py --arch aarch64
+~~~
+
+Для Intel укажите `--arch x86_64`. Без `--arch` собираются обе версии. Скрипт проверяет архитектуру, подписывает вложенные библиотеки, интерпретатор и весь пакет приложения, затем сохраняет ZIP в `dist/downloads`. Для распространения через интернет с проверкой издателя нужны сертификат Developer ID Application и нотаризация Apple.
 
 ## Проверки
+
+Чтобы проверить локальную сборку для Apple Silicon вместе с её встроенным Python и интерфейсом, выполните на Mac с установленным Codex CLI
+
+~~~sh
+dir=$(mktemp -d)
+ditto -x -k dist/downloads/GPT-Studio-macOS-Apple-Silicon.zip "$dir"
+app="$dir/GPT Studio.app"
+codesign --verify --deep --strict --verbose "$app"
+PYTHONHOME="$app/Contents/Resources/python" "$app/Contents/MacOS/python3.13" -B -P -s -X utf8 tests/window.py --bundled
+~~~
+
+Проверки на Windows
 
 ~~~powershell
 .\.desktop-venv\Scripts\python -m pip install -r requirements-test.txt

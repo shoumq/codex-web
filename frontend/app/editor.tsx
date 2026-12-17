@@ -142,7 +142,7 @@ export default function Editor({
       doc: file.text,
       extensions: [
         basicSetup,
-        oneDark,
+        document.documentElement.dataset.theme === "light" ? [] : oneDark,
         language(file.path),
         EditorView.contentAttributes.of({ "aria-label": "Содержимое файла" }),
         EditorView.updateListener.of((update) => {

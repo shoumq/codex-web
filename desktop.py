@@ -13,7 +13,7 @@ import traceback
 def main(data=None, probe=None):
     import uvicorn
     import webview
-    from server import HOST, create_app, cli_root, reopen_signal
+    from server import HOST, create_app, cli_root, reopen_signal, read_theme
 
     windows = os.name=="nt"
     signal = reopen_signal() if windows and not probe else None
@@ -78,7 +78,8 @@ def main(data=None, probe=None):
 
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
     window = webview.create_window("GPT Studio",url,width=1280,height=820,
-        min_size=(840,580),background_color="#1c1c1d",hidden=bool(probe))
+        min_size=(840,580),hidden=bool(probe),
+        background_color="#ffffff" if read_theme(data) == "light" else "#1c1c1d")
 
     def confirm_unsaved():
         if sys.platform=="darwin":

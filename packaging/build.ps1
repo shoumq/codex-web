@@ -22,15 +22,16 @@ try {
     Invoke-RelayBuildCommand node @('packaging/icons.cjs')
     Invoke-RelayBuildCommand python @('package.py')
     Invoke-RelayBuildCommand python @('packaging/windows.py')
-    $deps = Join-Path $work 'requirements-mac.txt'
-    Get-Content requirements.txt | Where-Object {$_ -notlike 'pythonnet*'} | Set-Content -Encoding ascii $deps
-    Add-Content -Encoding ascii -Path $deps -Value @('pyobjc-core==13.1','bottle==0.13.5','proxy-tools==0.1.0')
-    foreach ($arch in 'aarch64','x86_64') {
-        Invoke-RelayBuildCommand $uv @('pip','install','--only-binary=:all:','--python-version','3.13',
-            '--find-links','.local/wheels','--python-platform',"$arch-apple-darwin",
-            '--target',"$work/$arch/site",'-r',$deps)
+    $signer = 'apple-codesign-0.29.0-x86_64-pc-windows-msvc'
+    $archive = Join-Path $work "$signer.zip"
+    if (-not (Test-Path $archive)) {
+        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/$signer.zip" -OutFile $archive
     }
-    Invoke-RelayBuildCommand python @('packaging/macos.py')
+    if ((Get-FileHash $archive).Hash -ne '54BB500E2DA7A8DE02FCAE0F331D1CAC6E6D7173B4281042FF9C528BA3159AAA') {
+        throw 'rcodesign checksum mismatch'
+    }
+    Expand-Archive -LiteralPath $archive -DestinationPath $work -Force
+    Invoke-RelayBuildCommand python @('packaging/macos.py','--uv',$uv,'--rcodesign',"$work/$signer/rcodesign.exe")
     Invoke-RelayBuildCommand python @('packaging/checksums.py')
     Get-Content dist/downloads/SHA256SUMS.txt
 } finally {
