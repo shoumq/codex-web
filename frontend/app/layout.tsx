@@ -4,6 +4,7 @@ import "./style.css";
 import "./desktop.css";
 import "./limits.css";
 import "./accounts.css";
+import "./tools.css";
 import mark from "../../assets/branding/gpt-studio-mark.svg";
 
 export const metadata = {

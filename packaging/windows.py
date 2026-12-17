@@ -33,7 +33,7 @@ def build():
             for name in data.namelist():
                 if name.startswith("Relay/runtime/") and not name.startswith("Relay/runtime/bin/"):
                     data.extract(name,tmp)
-        for filename in ["accounts.py","storage.py","desktop.py","codex_client.py","projects.py","server.py","updates.py","studio_release.py","studio_version.txt","relay.ico"]:
+        for filename in ["accounts.py","storage.py","desktop.py","codex_client.py","projects.py","server.py","updates.py","studio_release.py","studio_tools.py","studio_version.txt","relay.ico"]:
             shutil.copyfile(ROOT/filename,root/filename)
         subprocess.run(["go","build","-trimpath","-ldflags=-H windowsgui -s -w",
                         "-o",root/"studio-apply.exe",ROOT/"packaging/apply_windows.go"],check=True)

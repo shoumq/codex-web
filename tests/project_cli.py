@@ -1,5 +1,6 @@
 """Offline end-to-end CLI test with a local Responses fixture, no login or subscription."""
 import asyncio
+import base64
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -56,7 +57,7 @@ def launch(directory):
 
 
 async def test(root):
-    project=root/"Проект"
+    project=root.resolve()/"Проект"
     project.mkdir()
     target=project/"file.txt"
     target.write_bytes(b"old\n")
@@ -95,6 +96,29 @@ async def test(root):
             else:
                 assert thread==result["page_path"] and not result["diff"]
                 assert "Запись запрещена" in str(Responses.requests[-1]["input"])
+        for mode,web in [("plan",False),("normal",True),("normal",False),("review",False)]:
+            sub=Submission(chat=chat,id=str(uuid.uuid4()),prompt="check file.txt",model="gpt-5.4",
+                           project=pr["id"],access="workspace-write",mode=mode,web=web)
+            docs=[{"name":"a.txt","text":"ATTACHED"}]
+            if web:
+                png=Path(__file__).resolve().parents[1]/"assets/branding/gpt-studio-mark.png"
+                docs.append({"name":png.name,"image":"data:image/png;base64,"+base64.b64encode(png.read_bytes()).decode()})
+            db.enqueue(sub,{"a"},docs if mode!="review" else [])
+            body=db.prepare(db.take("a"))
+            assert body.access==("workspace-write" if mode=="normal" else "read-only")
+            await asyncio.wait_for(client.generate(db,body,asyncio.Event()),30)
+            result=db.turn(sub.id)
+            assert result["state"]=="done",result["error"]
+            r=Responses.requests[-1]
+            assert any(t["type"]=="web_search" for t in r.get("tools",[]))==web
+            if mode!="review":
+                assert "ATTACHED" in str(r["input"])
+            if web:
+                assert "input_image" in str(r["input"])
+            if mode=="plan":
+                assert "plan mode" in str(r["input"]).lower()
+            assert target.read_bytes()==b"new\n"
+        print("PASS plans, review, attached text, web search on and off")
         print("PASS path checks, file creation, CLI write, diff, resume, model switch and read-only")
     finally:
         await client.close()

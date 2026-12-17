@@ -1,0 +1,284 @@
+.thread-link {
+  position: relative;
+}
+.thread-link .more {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
+}
+.thread-link:is(:hover, :focus-within) .more {
+  opacity: 1;
+}
+.thread-link:is(:hover, :focus-within) time {
+  visibility: hidden;
+}
+.thread-link:is(:hover, :focus-within) .chat-row {
+  padding-right: 34px;
+}
+.thread-link .lucide-pin {
+  color: var(--accent);
+}
+.controls .icon {
+  margin-right: 1px;
+}
+.controls .web {
+  margin-right: 5px;
+}
+.controls .web[aria-pressed="true"],
+.starters [aria-pressed="true"],
+.work-mode:not([data-mode="normal"]),
+.work-mode:not([data-mode="normal"]) svg,
+.search-on {
+  color: var(--accent);
+}
+.controls .web[aria-pressed="true"] {
+  background: var(--warning-bg);
+}
+.under {
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  padding: 4px 2px;
+}
+.safe-mode,
+.search-on,
+.starters,
+.starters button,
+.file-strip,
+.file-strip > div,
+.sent-files,
+.sent-files button,
+.repo-line,
+.steps li,
+.rename {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.starters {
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 18px;
+  gap: 8px;
+}
+.starters button {
+  border-radius: 20px;
+  padding: 7px 13px;
+  color: var(--soft);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 450;
+}
+.starters button:hover,
+.option:hover {
+  background: var(--hover);
+  color: var(--strong);
+}
+.starters svg {
+  color: var(--muted);
+}
+.starters [aria-pressed="true"] svg {
+  color: inherit;
+}
+.file-strip {
+  overflow-x: auto;
+  margin: 0 3px 12px;
+  padding-bottom: 3px;
+}
+.file-strip > div {
+  flex-shrink: 0;
+  max-width: 205px;
+  background: var(--rail);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 12px;
+  padding: 6px 2px 6px 10px;
+}
+.file-strip img {
+  width: 33px;
+  height: 33px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.file-strip small,
+.option small {
+  display: block;
+  color: var(--muted);
+}
+.sent-files {
+  margin-bottom: 5px;
+  flex-wrap: wrap;
+}
+.sent-files button {
+  font-size: 12px;
+  white-space: normal;
+  color: var(--soft);
+}
+.search-hit.row {
+  height: auto;
+  padding: 9px;
+  min-height: 40px;
+}
+.search-hit small {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+.rename {
+  margin: 0 0 14px;
+}
+.rename input {
+  margin: 0;
+  min-width: 0;
+  font-size: 14px;
+}
+.git-panel {
+  width: min(720px, 94vw);
+}
+.repo-line button {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+}
+.git-panel h4 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.git-panel .diff {
+  margin-top: 5px;
+}
+.git-list,
+.operations div {
+  font: 12px/1.65 var(--mono);
+  color: var(--soft);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.git-list {
+  max-height: 165px;
+  overflow: auto;
+  background: var(--code);
+  padding: 11px 15px;
+  border-radius: 9px;
+  margin: 12px 0 18px;
+}
+.operations {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 8px 0;
+  max-height: 210px;
+  overflow: auto;
+}
+.operations summary {
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+.steps {
+  color: var(--soft);
+  font-size: 13px;
+  margin: 14px 0;
+}
+.steps li {
+  margin: 5px 0;
+}
+.steps [data-state="completed"] svg {
+  color: var(--success);
+}
+.steps [data-state="inProgress"] {
+  color: var(--accent);
+}
+.clarify {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px;
+  margin: 14px 0;
+}
+.clarify fieldset {
+  margin-bottom: 14px;
+  min-width: 0;
+}
+.clarify legend {
+  font-weight: 550;
+  margin-bottom: 8px;
+}
+.clarify input,
+.option {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+  margin: 5px 0;
+  padding: 9px 13px;
+  text-align: left;
+  font-size: 14px;
+}
+.option small {
+  font-size: 13px;
+}
+.option[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+article {
+  scroll-margin-top: 18px;
+}
+@media (max-width: 1060px) {
+  .under .keyhint {
+    display: none;
+  }
+  .controls .source {
+    max-width: 32%;
+  }
+  .controls small {
+    display: none;
+  }
+  .starters {
+    gap: 6px;
+  }
+  .starters button {
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+  header .model {
+    max-width: 31%;
+  }
+}
+@media (max-width: 580px) {
+  .under {
+    gap: 2px;
+  }
+  .controls .source svg:first-child {
+    display: none;
+  }
+  .controls .icon {
+    width: 26px;
+    margin-right: 0;
+  }
+  .controls .source {
+    padding: 4px;
+  }
+}
+.sent-files button {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.sent-files button:hover {
+  text-decoration: underline;
+}
+.modal-title h2 {
+  overflow-wrap: anywhere;
+}
+.remove-chat,
+.remove-chat svg {
+  color: var(--failure);
+}
+.preview-text {
+  font: 13px/1.6 var(--mono);
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 58vh;
+  overflow: auto;
+}

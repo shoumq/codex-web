@@ -201,7 +201,7 @@ class Worker:
                 groups.append(dict(name=group.get("name") or ("Codex" if key=="codex" else key),
                                    windows=windows))
         totals=self.db.one("""SELECT COUNT(*) AS assigned,
-            COALESCE(SUM(state='queued'),0) AS waiting FROM turns WHERE account=?""",self.id)
+            COALESCE(SUM(state='queued'),0) AS waiting FROM turns WHERE account=? AND copied=0""",self.id)
         return dict(id=self.id,label=self.label,state=self.state,enabled=self.enabled,
                     limits=groups,limitsFailed=self.limits_failed,
                     limitsLoading=bool(self.limit_task and not self.limit_task.done()),
@@ -216,7 +216,7 @@ class Worker:
                 raise Problem(issue)
             body=self.db.prepare(job)
             if not body.model:
-                default = next((m for m in self.catalog.values() if m["default"]),None)
+                default = next((m for m in self.catalog.values() if m.get("default")),None)
                 if default:
                     body.model = default["id"]
                     body.effort = default["defaultEffort"]

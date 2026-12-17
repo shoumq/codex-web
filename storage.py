@@ -1,6 +1,7 @@
 """Round-robin assignment belongs to a message, never to its conversation."""
 import json
 import sqlite3
+import uuid
 from types import SimpleNamespace
 
 
@@ -28,6 +29,9 @@ class History:
               answer TEXT DEFAULT '', state TEXT DEFAULT 'queued',
               error TEXT DEFAULT '', submitted INTEGER DEFAULT 0);
             CREATE INDEX IF NOT EXISTS chat_turns ON turns(chat);
+            CREATE TABLE IF NOT EXISTS attachments(
+              turn TEXT PRIMARY KEY REFERENCES turns(id) ON DELETE CASCADE,
+              content TEXT NOT NULL);
             CREATE UNIQUE INDEX IF NOT EXISTS one_turn ON turns(chat)
               WHERE state IN ('queued','pending','streaming','manual');
         """)
@@ -36,9 +40,17 @@ class History:
             columns = {r["name"] for r in self.db.execute("PRAGMA table_info(turns)")}
             if not any(r["name"]=="project" for r in self.db.execute("PRAGMA table_info(chats)")):
                 self.db.execute("ALTER TABLE chats ADD COLUMN project TEXT REFERENCES projects(id)")
-            for name in ("model", "effort", "diff", "activity", "access"):
+            for name in ("pinned","archived"):
+                if not any(r["name"]==name for r in self.db.execute("PRAGMA table_info(chats)")):
+                    self.db.execute(f"ALTER TABLE chats ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
+            for name in ("model", "effort", "diff", "activity", "access","mode","files","steps","trace"):
                 if name not in columns:
                     self.db.execute(f"ALTER TABLE turns ADD COLUMN {name} TEXT DEFAULT ''")
+            for name in ("web","tokens","copied"):
+                if name not in columns:
+                    self.db.execute(f"ALTER TABLE turns ADD COLUMN {name} INTEGER DEFAULT 0")
+            self.db.execute("UPDATE turns SET mode='normal' WHERE mode=''")
+            self.db.execute("UPDATE turns SET access='read-only' WHERE access=''")
             if "account" not in columns:
                 self.db.execute("ALTER TABLE turns ADD COLUMN account TEXT REFERENCES profiles(id)")
                 self.db.execute("ALTER TABLE turns ADD COLUMN page_path TEXT")
@@ -81,6 +93,28 @@ class History:
     def remember(self, key, remote):
         self.write("UPDATE turns SET page_path=? WHERE id=? AND page_path IS NULL",remote,key)
 
+    def files(self, key):
+        row = self.one("SELECT content FROM attachments WHERE turn=?",key)
+        return json.loads(row["content"]) if row else []
+
+    def fork(self, source, key, include):
+        last = self.one("SELECT rowid AS seq FROM turns WHERE chat=? AND id=?",source,key)
+        if not last:
+            raise Conflict("Не удалось найти сообщение.")
+        new = str(uuid.uuid4())
+        with self.db:
+            self.db.execute("""INSERT INTO chats(id,title,updated,profile,project)
+                SELECT ?, 'Ветка · '||substr(title,1,110),unixepoch(),profile,project FROM chats WHERE id=?""",(new,source))
+            for row in self.rows("""SELECT id FROM turns WHERE chat=? AND rowid<=?
+                    AND state IN ('done','stopped','error') ORDER BY rowid""",source,last["seq"]-int(not include)):
+                turn = str(uuid.uuid4())
+                self.db.execute("""INSERT INTO turns(id,chat,prompt,answer,state,error,account,model,effort,
+                    access,diff,mode,web,files,steps,trace,tokens,copied)
+                    SELECT ?,?,prompt,answer,state,error,account,model,effort,access,diff,mode,web,files,steps,
+                    trace,tokens,1 FROM turns WHERE id=?""",(turn,new,row["id"]))
+                self.db.execute("INSERT INTO attachments SELECT ?,content FROM attachments WHERE turn=?",(turn,row["id"]))
+        return new
+
     def prepare(self, job):
         """Return the account's own remote thread plus missing completed turns.
 
@@ -88,12 +122,13 @@ class History:
         into the history or copy a provider URL from one account to another.
         """
         chat, account, prompt = job["chat"],job["account"],job["prompt"]
-        prev=self.one("""SELECT rowid AS seq,page_path,state FROM turns
+        prev=self.one("""SELECT rowid AS seq,page_path,state,access,web,mode FROM turns
             WHERE chat=? AND account=? AND submitted=1 AND id!=?
             ORDER BY rowid DESC LIMIT 1""", chat, account, job["id"])
-        remote=prev["page_path"] if prev and prev["state"]=="done" else None
+        same = prev and all(prev[k]==job[k] for k in ("mode","web"))
+        remote=prev["page_path"] if same and prev["state"]=="done" and job["mode"]!="review" else None
         cursor=prev["seq"] if remote else 0
-        records=self.db.execute("""SELECT prompt,answer FROM turns
+        records=self.db.execute("""SELECT id,prompt,answer,files FROM turns
             WHERE chat=? AND state='done' AND rowid>? AND answer!=''
             ORDER BY rowid DESC""", (chat,cursor))
         missing=[]
@@ -103,7 +138,11 @@ class History:
             if omitted:
                 omitted+=1
                 continue
-            block=json.dumps({"user":pair["prompt"],"assistant":pair["answer"]},ensure_ascii=False)
+            prior = {"user":pair["prompt"],"assistant":pair["answer"]}
+            if pair["files"]:
+                prior["attachments"] = [dict(name=f["name"],text=f.get("text","[изображение]"))
+                                         for f in self.files(pair["id"])]
+            block=json.dumps(prior,ensure_ascii=False)
             if len(block)+1>budget:
                 omitted+=1
                 # If a response alone exceeds the window, keep a bounded
@@ -138,28 +177,34 @@ class History:
             prompt=combined
         project=self.one("""SELECT path FROM projects JOIN chats ON chats.project=projects.id
                             WHERE chats.id=?""",chat)
-        return SimpleNamespace(**{**job,"prompt":prompt,"remote":remote,
+        return SimpleNamespace(**{**job,"prompt":prompt,"remote":remote,"attachments":self.files(job["id"]),
                                   "cwd":project["path"] if project else None})
 
     def save(self,key,answer,state,error=""):
         self.write("UPDATE turns SET answer=?,state=?,error=? WHERE id=?",answer,state,error,key)
 
-    def enqueue(self, body, connected):
+    def enqueue(self, body, connected, attachments=None):
+        mode = getattr(body,"mode","normal")
+        web = int(getattr(body,"web",False))
+        attachments = attachments or []
         project = getattr(body,"project",None)
         model = getattr(body,"model","")
         effort = getattr(body,"effort","")
-        access = getattr(body,"access","read-only")
+        access = getattr(body,"access","read-only") if mode=="normal" else "read-only"
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            chat = self.one("SELECT project FROM chats WHERE id=?",body.chat)
+            chat = self.one("SELECT project,archived FROM chats WHERE id=?",body.chat)
+            if chat and chat["archived"]:
+                raise Conflict("Сначала верните чат из архива.")
             if chat and chat["project"] != project:
                 raise Conflict("Для смены проекта откройте новый чат.")
             if access == "workspace-write" and not project:
                 raise Conflict("Для записи выберите проект.")
             prev = self.turn(body.id)
             if prev:
-                if (prev["chat"],prev["prompt"],prev["model"],prev["effort"],prev["access"]) != (
-                        body.chat,body.prompt,model,effort,access):
+                if (prev["chat"],prev["prompt"],prev["model"],prev["effort"],prev["access"],
+                    prev["mode"],prev["web"],self.files(body.id)) != (
+                        body.chat,body.prompt,model,effort,access,mode,web,attachments):
                     raise Conflict("Этот запрос уже зарегистрирован.")
                 return prev
             if self.one("""SELECT 1 FROM turns WHERE chat=?
@@ -175,9 +220,12 @@ class History:
             self.db.execute("""INSERT INTO chats(id,title,updated,profile,project) VALUES(?,?,unixepoch(),?,?)
                                ON CONFLICT(id) DO UPDATE SET updated=unixepoch()""",
                             (body.chat,' '.join(body.prompt.split())[:68],target,project))
-            self.db.execute("""INSERT INTO turns(id,chat,prompt,account,model,effort,access)
-                               VALUES(?,?,?,?,?,?,?)""",
-                            (body.id,body.chat,body.prompt,target,model,effort,access))
+            names=json.dumps([f["name"] for f in attachments],ensure_ascii=False) if attachments else ""
+            self.db.execute("""INSERT INTO turns(id,chat,prompt,account,model,effort,access,mode,web,files)
+                               VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                            (body.id,body.chat,body.prompt,target,model,effort,access,mode,web,names))
+            if attachments:
+                self.db.execute("INSERT INTO attachments VALUES(?,?)",(body.id,json.dumps(attachments,ensure_ascii=False)))
             return self.turn(body.id)
 
     def take(self, profile):

@@ -120,7 +120,7 @@ def build(arch, uv, rcodesign):
                     or file.suffix in (".exe",".dll",".pyc",".pyd")):
                 continue
             add(SITE+path,file.read_bytes())
-        for n in ("desktop.py","server.py","codex_client.py","accounts.py","storage.py","projects.py","updates.py","studio_release.py","studio_version.txt"):
+        for n in ("desktop.py","server.py","codex_client.py","accounts.py","storage.py","projects.py","updates.py","studio_release.py","studio_tools.py","studio_version.txt"):
             add(SITE+n,(ROOT/n).read_bytes())
         for f in sorted((ROOT/"frontend/out").rglob("*")):
             if f.is_file():

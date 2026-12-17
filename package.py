@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory(dir=cache) as tmp:
         source.extractall(runtime)
     subprocess.run(pip + ["install","--no-compile","--target",str(runtime),"--python-version","3.13",
                    "--only-binary=:all:","--find-links",str(cache/"wheels"),"-r","requirements.txt"],check=True)
-    for name in ("accounts.py","storage.py","codex_client.py","projects.py","server.py","desktop.py","updates.py","studio_release.py","studio_version.txt","relay.ico"):
+    for name in ("accounts.py","storage.py","codex_client.py","projects.py","server.py","desktop.py","updates.py","studio_release.py","studio_tools.py","studio_version.txt","relay.ico"):
         shutil.copy2(ROOT/name,runtime/name)
     shutil.copytree("frontend/out",runtime/"frontend/out")
     shutil.copy2("README.md",app/"README.md")

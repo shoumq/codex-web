@@ -12,7 +12,8 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, StringConstraints, Field
+import studio_tools
 
 from codex_client import Client, Problem, cli_root
 from storage import History, Conflict
@@ -39,12 +40,37 @@ def read_theme(directory):
     return "dark"
 
 
+class Upload(BaseModel):
+    name: str = Field(max_length=255)
+    data: str = Field(max_length=11200000)
+
+
+class ChatChange(BaseModel):
+    title: str | None = Field(default=None,max_length=120)
+    pinned: bool | None = None
+    archived: bool | None = None
+
+
+class Fork(BaseModel):
+    turn: Key
+    include: bool = True
+
+
+class Response(BaseModel):
+    request: str
+    answers: dict[str, str]
+
+
 class Submission(BaseModel):
     chat: Key
     id: Key
     project: Key | None = None
     model: str = ""
     effort: str = ""
+    mode: Literal["normal","plan","review"] = "normal"
+    web: bool = False
+    account: Key | None = None
+    files: list[Upload] = Field(default_factory=list,max_length=6)
     access: Literal["workspace-write","read-only"] = "read-only"
     prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60000)]
 
@@ -52,6 +78,7 @@ class Submission(BaseModel):
 def create_app(directory, secret, factory=Client, port=PORT, launch=False,accounts_dir=None, picker=None):
     origin = f"http://{HOST}:{port}"
     db = History(directory / "codex.sqlite3")
+    db.db.create_function("fold",1,lambda text:(text or "").casefold())
     workers = {}
     login_lock=asyncio.Lock()
     accounts_dir=accounts_dir or directory/"accounts"
@@ -134,6 +161,8 @@ def create_app(directory, secret, factory=Client, port=PORT, launch=False,accoun
         if req.url.path.startswith("/api"):
             if not secrets.compare_digest(h.get("x-relay-key", "").encode(), secret.encode()):
                 return PlainTextResponse("Unauthorized", 401)
+            if int(h.get("content-length","0"))>12000000:
+                return PlainTextResponse("Request too large",413)
         res = await call_next(req)
         res.headers["X-Content-Type-Options"] = "nosniff"
         res.headers["Referrer-Policy"] = "no-referrer"
@@ -186,11 +215,66 @@ def create_app(directory, secret, factory=Client, port=PORT, launch=False,accoun
             raise HTTPException(503,"Не удалось открыть Codex. Проверьте соединение.")
         return worker.summary()
 
+    @app.get("/api/projects/{key}/git")
+    async def git(key: Key):
+        return await asyncio.to_thread(studio_tools.git_view, projects.root_for(db,key))
+
     @app.get("/api/chats")
-    async def chats():
-        return db.rows("""SELECT c.id,c.title,c.updated,c.project,
+    async def chats(q: str = ""):
+        if q.strip():
+            return db.rows("""WITH matches AS (
+                SELECT c.id,c.title,c.archived,c.project,c.updated,t.id AS turn,
+                CASE WHEN instr(fold(t.prompt),?) THEN t.prompt ELSE t.answer END AS content,
+                row_number() OVER (PARTITION BY c.id ORDER BY t.rowid DESC) ordinal
+                FROM chats c LEFT JOIN turns t ON t.chat=c.id
+                WHERE instr(fold(c.title),?) OR instr(fold(t.prompt),?) OR instr(fold(t.answer),?))
+                SELECT id,title,archived,project,turn,
+                substr(content,max(1,instr(fold(content),?)-22),120) AS snippet
+                FROM matches WHERE ordinal=1 ORDER BY updated DESC LIMIT 100""",*([q.strip().casefold()]*5))
+        return db.rows("""SELECT c.id,c.title,c.updated,c.project,c.pinned,c.archived,
             (SELECT state FROM turns WHERE chat=c.id ORDER BY rowid DESC LIMIT 1) state
-            FROM chats c ORDER BY updated DESC,c.rowid DESC""")
+            FROM chats c ORDER BY pinned DESC,updated DESC,c.rowid DESC""")
+
+    @app.post("/api/chats/{chat}/change")
+    async def change(chat: Key, body: ChatChange):
+        if not db.one("SELECT id FROM chats WHERE id=?",chat):
+            raise HTTPException(404,"Чат не найден.")
+        if body.title is not None and not body.title.strip():
+            raise HTTPException(400,"Укажите название чата.")
+        db.write("""UPDATE chats SET title=coalesce(?,title), pinned=coalesce(?,pinned),
+                 archived=coalesce(?,archived) WHERE id=?""",
+                 body.title.strip() if body.title else None,body.pinned,body.archived,chat)
+        return {"ok":True}
+
+    @app.post("/api/chats/{chat}/fork")
+    async def fork(chat: Key, body: Fork):
+        try:
+            return {"id":db.fork(chat,body.turn,body.include)}
+        except Conflict as exc:
+            raise HTTPException(409,str(exc))
+
+    @app.post("/api/chats/{chat}/delete")
+    async def delete_chat(chat: Key):
+        if db.one("SELECT 1 FROM turns WHERE chat=? AND state IN ('queued','manual','pending','streaming')",chat):
+            raise HTTPException(409,"Сначала дождитесь ответа или остановите запрос.")
+        with db.db:
+            db.db.execute("DELETE FROM turns WHERE chat=?",(chat,))
+            db.db.execute("DELETE FROM chats WHERE id=?",(chat,))
+        return {"ok":True}
+
+    @app.post("/api/chats/{chat}/export")
+    async def export(chat: Key):
+        row=db.one("SELECT title FROM chats WHERE id=?",chat)
+        if not row:
+            raise HTTPException(404,"Чат не найден.")
+        try:
+            return await asyncio.to_thread(studio_tools.export_chat,row["title"],await history(chat))
+        except OSError:
+            raise HTTPException(409,"Нельзя сохранить файл в папку загрузок.")
+
+    @app.get("/api/attachments/{key}")
+    async def attached(key: Key):
+        return db.files(key)
 
     @app.get("/api/chats/{chat}")
     async def history(chat: Key):
@@ -199,9 +283,16 @@ def create_app(directory, secret, factory=Client, port=PORT, launch=False,accoun
 
     @app.post("/api/send")
     async def send(body: Submission):
+        if body.mode=="review" and (not body.project or body.files or body.web):
+            raise HTTPException(400,"Для ревью выберите проект. В этом режиме нет вложений и веб-поиска.")
+        files = await asyncio.to_thread(studio_tools.attachments, body.files) if body.files else []
         if body.project:
             projects.root_for(db,body.project)
         connected={w.id for w in workers.values() if w.enabled and w.client.alive()}
+        if body.account:
+            connected &= {body.account}
+            if not connected:
+                raise HTTPException(409,"Выбранный аккаунт недоступен.")
         if body.effort and not body.model:
             raise HTTPException(400,"Сначала выберите модель.")
         if body.model and connected:
@@ -210,7 +301,7 @@ def create_app(directory, secret, factory=Client, port=PORT, launch=False,accoun
             if not connected:
                 raise HTTPException(409,"Эта модель или уровень рассуждений недоступны. Выберите другие.")
         try:
-            turn=db.enqueue(body,connected)
+            turn=db.enqueue(body,connected,files)
         except Conflict as ex:
             raise HTTPException(409,str(ex))
         if turn["state"]=="queued":
@@ -231,6 +322,16 @@ def create_app(directory, secret, factory=Client, port=PORT, launch=False,accoun
         return db.turn(key)
 
 
+    def responding(key):
+        return next((w.client for w in workers.values() if w.job and w.job["id"]==key),None)
+
+    @app.post("/api/respond/{key}")
+    async def respond(key: Key, body: Response):
+        client=responding(key)
+        if not client or not await client.respond(body.request,body.answers):
+            raise HTTPException(409,"Вопрос уже закрыт или заполнены не все ответы.")
+        return {"ok":True}
+
     @app.get("/api/events/{key}")
     async def events(key: Key):
         if not db.turn(key):
@@ -241,7 +342,10 @@ def create_app(directory, secret, factory=Client, port=PORT, launch=False,accoun
             idle = 0
             while True:
                 row = db.turn(key)
-                snapshot = {k: row[k] for k in ("state", "answer", "error","transferred","omitted","activity","diff")}
+                if not row:
+                    return
+                snapshot = {k: row[k] for k in ("state", "answer", "error","transferred","omitted","activity","diff","steps","trace","tokens")}
+                snapshot["question"] = getattr(responding(key),"question",None)
                 if snapshot != last:
                     payload = snapshot.copy()
                     if last and last["diff"] == snapshot["diff"]:

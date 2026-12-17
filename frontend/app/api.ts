@@ -1,4 +1,28 @@
+export type Mode = "normal" | "plan" | "review";
+export type Upload = {
+  name: string;
+  data: string;
+  size: number;
+  image?: string;
+};
+export type Question = {
+  request: string;
+  questions: {
+    id: string;
+    header: string;
+    question: string;
+    options?: { label: string; description: string }[];
+  }[];
+};
 export type Turn = {
+  files: string;
+  mode: Mode;
+  web: number;
+  tokens: number;
+  trace: string;
+  steps: string;
+  question?: Question;
+
   model: string;
   effort: string;
   activity: string;
@@ -16,6 +40,11 @@ export type Turn = {
   state: string;
 };
 export type Chat = {
+  archived: number;
+  pinned: number;
+  snippet?: string;
+  turn?: string;
+
   project: string | null;
   updated: number;
   id: string;

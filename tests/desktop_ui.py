@@ -1,5 +1,7 @@
 """Offline desktop UI check. Uses a temporary project and a fake account."""
 import asyncio
+import subprocess
+from unittest.mock import patch
 from pathlib import Path
 import secrets
 import socket
@@ -41,6 +43,11 @@ class Fake:
 
     async def generate(self,db,body,cancel):
         self.on_limits({"limitId":"codex","primary":dict(usedPercent=31,windowDurationMins=300)})
+        if body.mode=="plan":
+            assert body.web and body.access=="read-only" and body.attachments==[dict(name="example.txt",text="привет")]
+            db.write("UPDATE turns SET steps=?,tokens=342 WHERE id=?",'[{"step":"Проверка","status":"completed"}]',body.id)
+            db.save(body.id,"Готовый план для проверки.","done")
+            return
         assert Path(body.cwd).name == "example" and body.model=="Test-2"
         assert body.access=="workspace-write" and body.effort=="high"
         db.write("UPDATE turns SET diff=? WHERE id=?",
@@ -72,7 +79,7 @@ async def test(root):
                 await task
             await asyncio.sleep(.05)
         async with async_playwright() as pw:
-            driver=await pw.chromium.launch(channel="msedge")
+            driver=await pw.chromium.launch(channel="msedge" if sys.platform=="win32" else None)
             page=await driver.new_page(viewport={"width":1200,"height":780})
             page.set_default_timeout(7000)
             page.on("pageerror",lambda e: print(e))
@@ -102,14 +109,15 @@ async def test(root):
             await button("Открыть папку").click()
             await page.get_by_label("Модель",exact=True).select_option("Test-2")
             await page.get_by_label("Уровень рассуждений").select_option("high")
+            await page.locator(".open-files").wait_for()
             await shot("project")
             await button("Файлы").click()
             await button("app.py").click()
             code=page.locator(".cm-content")
             await expect(code).to_contain_text("print(1)")
-            await code.press("Control+a")
+            await code.press("ControlOrMeta+a")
             await page.keyboard.insert_text("print(2)\n")
-            await code.press("Control+s")
+            await code.press("ControlOrMeta+s")
             await expect(page.locator(".file-status")).to_contain_text("Сохранено")
             assert target.read_bytes()==b"\xef\xbb\xbfprint(2)\r\n"
             await shot("editor")
@@ -133,13 +141,74 @@ async def test(root):
             await button("app.py").click()
             await expect(code).to_contain_text("print(2)")
             target.write_bytes(b"external")
-            await code.press("Control+a")
+            await code.press("ControlOrMeta+a")
             await page.keyboard.insert_text("my draft")
-            await code.press("Control+s")
+            await code.press("ControlOrMeta+s")
             await expect(page.locator("dialog .notice")).to_contain_text("изменился")
             await expect(code).to_contain_text("my draft")
             assert target.read_bytes()==b"external"
+            page.once("dialog",lambda dialog: asyncio.create_task(dialog.accept()))
+            await page.get_by_title("Закрыть редактор").click()
+            await button("Новый чат").click()
+            await page.locator(".theme-toggle").click()
+            await expect(page.locator("html")).to_have_attribute("data-theme","light")
+            await button("Составить план").click()
+            await page.get_by_title("Поиск в интернете").click()
+            await page.locator('input[type=file]').set_input_files(
+                {"name":"example.txt","mimeType":"text/plain","buffer":"привет".encode()})
+            await page.get_by_label("Сообщение",exact=True).fill("Составь этапы")
+            await expect(page.locator(".file-strip")).to_contain_text("example.txt")
+            await shot("planned")
+            await button("Отправить").click()
+            await expect(page.locator(".markdown")).to_contain_text("Готовый план")
+            await expect(page.locator(".steps")).to_contain_text("Проверка")
+            await page.locator(".sent-files button").click()
+            await expect(page.locator(".preview-text")).to_contain_text("привет")
+            await page.keyboard.press("Escape")
+            await page.get_by_title("Действия с чатом").click()
+            await page.get_by_label("Имя чата").fill("Тестовая задача")
+            await button("Сохранить").click()
+            await expect(page.locator("header")).to_contain_text("Тестовая задача")
+            await page.get_by_title("Действия с чатом").click()
+            await button("Закрепить").click()
+            await expect(page.locator(".thread-link .lucide-pin")).to_be_visible()
+            await page.keyboard.press("Control+k")
+            await page.get_by_label("Название чата").fill("ГОТОВЫЙ ПЛАН")
+            await page.locator(".search-hit").click()
+            await expect(page.locator(".markdown")).to_contain_text("Готовый план")
+            await page.get_by_title("Создать ветку после ответа").click()
+            await expect(page.locator("header")).to_contain_text("Ветка")
+            await expect(page.locator(".markdown")).to_contain_text("Готовый план")
+            await page.get_by_title("Действия с чатом").click()
+            with patch.object(Path,"home",return_value=root):
+                await button("Экспорт в Markdown").click()
+                await expect(page.locator("dialog")).to_contain_text("Сохранено в")
+            assert "Готовый план" in next((root/"Downloads").glob("*.md")).read_text()
+            await button("В архив").click()
+            await button("Архив").click()
+            await page.locator(".search-hit").click()
+            await button("Вернуть из архива").click()
+            await page.get_by_title("Изменить и повторить в новой ветке").click()
+            await expect(page.get_by_label("Сообщение",exact=True)).to_have_value("Составь этапы")
+            await expect(page.locator(".file-strip")).to_contain_text("example.txt")
+            await page.get_by_title("Убрать example.txt").click()
+            subprocess.run(["git","init","-q"],cwd=project,check=True)
+            await page.get_by_title("Изменения Git").click()
+            await expect(page.locator(".git-list").first).to_contain_text("app.py")
+            await button("Подготовить ревью").click()
+            await expect(page.get_by_label("Режим Codex")).to_have_value("review")
+            await expect(page.locator(".safe-mode")).to_be_visible()
+            await page.get_by_title("Действия с чатом").click()
+            await button("Удалить…").click()
+            await button("Удалить чат").click()
+            await expect(page.get_by_role("dialog")).to_have_count(0)
+            await expect(page.locator(".thread-link")).to_have_count(3)
+            await page.get_by_label("Сообщение",exact=True).fill("Черновой текст")
+            await button("Новый чат").click()
+            await page.get_by_title("Продолжить черновик").click()
+            await expect(page.get_by_label("Сообщение",exact=True)).to_have_value("Черновой текст")
             await driver.close()
+            print("PASS plans, files, web, search, pins, branch, export, archive, retry, Git and review")
             print("PASS project, models, effort, Ctrl+S, BOM/CRLF, diff, external change")
     finally:
         server.should_exit=True

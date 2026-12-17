@@ -8,6 +8,22 @@ import {
   PanelLeft,
   Search,
   MessageSquare,
+  Trash2,
+  Archive,
+  ArchiveRestore,
+  Pin,
+  PinOff,
+  Ellipsis,
+  Paperclip,
+  Globe,
+  GitBranch,
+  GitFork,
+  Download,
+  FileText,
+  RotateCcw,
+  UserRound,
+  ListChecks,
+  GitPullRequest,
   FolderOpen,
   FolderPlus,
   Files,
@@ -44,7 +60,19 @@ import {
   Project,
   Model,
   basename,
+  Mode,
+  Upload,
 } from "./api";
+
+import {
+  FileStrip,
+  GitPanel,
+  ModePicker,
+  Progress,
+  SearchChats,
+  readFiles,
+  modes,
+} from "./tools";
 
 const Editor = dynamic(() => import("./editor"), { ssr: false });
 const efforts: Record<string, string> = {
@@ -93,7 +121,11 @@ function ThemeToggle() {
 
   return (
     <>
-      {error && <span role="alert" className="failure text-xs">{error}</span>}
+      {error && (
+        <span role="alert" className="failure text-xs">
+          {error}
+        </span>
+      )}
       <button
         type="button"
         className="icon theme-toggle"
@@ -133,7 +165,44 @@ export default function App() {
   const [warning, warn] = useState("");
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
-  const [query, search] = useState("");
+  const [mode, setMode] = useState<Mode>("normal");
+  const [web, setWeb] = useState(false);
+  const [account, setAccount] = useState("");
+  const [files, attach] = useState<Upload[]>([]);
+  const [reading, read] = useState(false);
+  const [manageChat, manageTitle] = useState<Chat>();
+  const [newTitle, rename] = useState("");
+  const [feedback, report] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const compose = useRef({
+    text: draft,
+    files,
+    folder,
+    mode,
+    web,
+    account,
+    write,
+    model,
+    effort,
+  });
+  compose.current = {
+    text: draft,
+    files,
+    folder,
+    mode,
+    web,
+    account,
+    write,
+    model,
+    effort,
+  };
+  const drafts = useRef(new Map<string, typeof compose.current>());
+  const [preview, setPreview] = useState<{
+    name: string;
+    text?: string;
+    image?: string;
+  }>();
+  const jump = useRef<string | undefined>(undefined);
   const [panel, setPanel] = useState(false);
   const [dialog, show] = useState("");
   const modal = useRef<HTMLDialogElement>(null);
@@ -142,7 +211,9 @@ export default function App() {
     if (!dialog) return;
     modal.current?.showModal();
     if (dialog === "browser" && selectedAccount.current) {
-      document.getElementById("account-" + selectedAccount.current)?.scrollIntoView({ block: "nearest" });
+      document
+        .getElementById("account-" + selectedAccount.current)
+        ?.scrollIntoView({ block: "nearest" });
       selectedAccount.current = null;
     }
     if (dialog === "search") modal.current?.querySelector("input")?.focus();
@@ -164,10 +235,11 @@ export default function App() {
   const project = projects.find((p) => p.id === projectId);
   const choice = models.find((m) => (model ? m.id === model : m.default));
   const level = effort || choice?.defaultEffort || "";
-  const available = !loading && !sending && !picking;
+  const available = !loading && !sending && !picking && !reading;
   const empty = !turns.length;
   const connected = accounts.filter((p) => p.enabled);
   const ready = connected.length > 0;
+  const unarchived = chats.filter((c) => !c.archived);
   const onlineIds = connected.map((p) => p.id).join(",");
   useEffect(() => {
     init();
@@ -194,10 +266,12 @@ export default function App() {
   }
   async function selectProject(id: string | null) {
     if (sendingRef.current || loading) return;
-    if (turns.length) {
+    if (!id && mode === "review") setMode("normal");
+    if (turns.length || selected) {
       const unsent = draft;
       await choose();
       setDraft(unsent);
+      attach(files);
     }
     setFolder(id);
     reveal(id);
@@ -255,20 +329,39 @@ export default function App() {
       setChats(await api("chats"));
     } catch {}
   }
-  async function choose(id?: string, keep: string | null = projectId) {
+  async function choose(
+    id?: string,
+    keep: string | null = projectId,
+    target?: string,
+  ) {
     if (sendingRef.current) return;
     const next = id || crypto.randomUUID();
-    setFolder(id ? null : keep);
+    jump.current = target;
+    if (current.current) {
+      const value = compose.current;
+      if (value.text || value.files.length)
+        drafts.current.set(current.current, value);
+      else drafts.current.delete(current.current);
+    }
+    const saved = drafts.current.get(next);
+    setMode(saved?.mode || "normal");
+    setWeb(saved?.web || false);
+    setAccount(saved?.account || "");
+    setFolder(id ? saved?.folder || null : keep);
+    if (saved) {
+      setModel(saved.model);
+      setEffort(saved.effort);
+    }
     reveal(id ? chats.find((c) => c.id === id)?.project || null : keep);
     setLoading(!!id);
-    setWrite(true);
+    setWrite(saved?.write ?? true);
     current.current = next;
     setChat(next);
     setTurns([]);
     setError("");
-    setDraft("");
+    setDraft(saved?.text || "");
+    attach(saved?.files || []);
     expand(false);
-    search("");
     show("");
     follow.current = true;
     setScrolled(false);
@@ -280,8 +373,10 @@ export default function App() {
         if (current.current === id) {
           setTurns(rows);
           const last = rows.at(-1);
-          if (last) {
+          if (last && !saved) {
             setWrite(last.access === "workspace-write");
+            setMode(last.mode || "normal");
+            setWeb(!!last.web);
             setModel(last.model);
             setEffort(last.effort);
           }
@@ -381,10 +476,109 @@ export default function App() {
     if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }
   useEffect(() => {
+    if (jump.current && turns.length) {
+      const el = document.getElementById("turn-" + jump.current);
+      jump.current = undefined;
+      if (el) {
+        follow.current = false;
+        el.scrollIntoView({ block: "start" });
+        return;
+      }
+    }
     if (follow.current) toEnd();
   }, [turns]);
+  async function addFiles(items: File[]) {
+    if (!items.length || reading || sendingRef.current) return;
+    const owner = current.current;
+    read(true);
+    setError("");
+    try {
+      if (mode === "review")
+        throw Error("Для вложений переключитесь из ревью в чат или план.");
+      const next = await readFiles(items, files);
+      if (owner === current.current) attach((prev) => [...prev, ...next]);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      read(false);
+    }
+  }
+  function changeMode(value: Mode) {
+    if (value === "review" && files.length) {
+      setError("Уберите вложения перед ревью кода.");
+      return;
+    }
+    setError("");
+    setMode(value);
+    if (value === "review") setWeb(false);
+    box.current?.focus();
+  }
+  async function changeChat(c: Chat, body: Partial<Chat>) {
+    try {
+      await api("chats/" + c.id + "/change", body);
+      await list();
+      show("");
+      if (body.archived && chat === c.id) choose(undefined, c.project);
+    } catch (e) {
+      report((e as Error).message);
+    }
+  }
+  function options(c: Chat) {
+    manageTitle(c);
+    rename(c.title);
+    report("");
+    show("chat");
+  }
+  async function branch(t: Turn, edit = false) {
+    try {
+      const data = edit && t.files ? await api("attachments/" + t.id) : [];
+      const restored: Upload[] = data.map(
+        (f: { name: string; text?: string; image?: string }) => {
+          const bytes = new TextEncoder().encode(f.text || "");
+          const data = f.image
+            ? f.image.split(",")[1]
+            : btoa(Array.from(bytes, (c) => String.fromCharCode(c)).join(""));
+          return {
+            name:
+              f.text && /\.(pdf|docx)$/i.test(f.name)
+                ? f.name + ".txt"
+                : f.name,
+            data,
+            image: f.image,
+            size: Math.ceil(data.length * 0.75),
+          };
+        },
+      );
+      const { id } = await api("chats/" + t.chat + "/fork", {
+        turn: t.id,
+        include: !edit,
+      });
+      await list();
+      if (current.current !== t.chat) return;
+      await choose(id);
+      if (edit && current.current === id) {
+        setDraft(t.prompt);
+        attach(restored);
+        setMode(t.mode || "normal");
+        setWeb(!!t.web);
+        setModel(t.model);
+        setEffort(t.effort);
+        setWrite(t.access === "workspace-write");
+        box.current?.focus();
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   async function send() {
-    if (!draft.trim() || sendingRef.current || active) return;
+    if (
+      (!draft.trim() && !files.length) ||
+      sendingRef.current ||
+      active ||
+      reading ||
+      selected?.archived
+    )
+      return;
 
     if (!ready) {
       show("browser");
@@ -398,11 +592,16 @@ export default function App() {
     const body = {
       chat,
       id: crypto.randomUUID(),
-      prompt: draft.trim(),
+      prompt: draft.trim() || "Проанализируй вложения.",
+      mode,
+      web,
+      account: account || null,
+      files: files.map(({ name, data }) => ({ name, data })),
       project: projectId,
       model,
       effort,
-      access: project && write ? "workspace-write" : "read-only",
+      access:
+        project && write && mode === "normal" ? "workspace-write" : "read-only",
     };
     setError("");
     sendingRef.current = true;
@@ -415,6 +614,8 @@ export default function App() {
       setTurns((prev) => [...prev, turn]);
       check();
       setDraft("");
+      attach([]);
+      drafts.current.delete(chat);
       list();
     } catch (e) {
       if (e instanceof TypeError) {
@@ -441,33 +642,42 @@ export default function App() {
       );
     }
   }
-  const loose = chats.filter((c) => !c.project);
+  const loose = unarchived.filter((c) => !c.project);
   function chatRow(c: Chat) {
     return (
-      <button
-        key={c.id}
-        title={c.title}
-        onClick={() => choose(c.id)}
-        aria-current={c.id === chat ? "page" : undefined}
-        className={"row chat-row " + (c.id === chat ? "selected" : "")}
-      >
-        <span className="truncate">{c.title}</span>
-        {["pending", "streaming", "queued"].includes(c.state) ? (
-          <LoaderCircle
-            size={13}
-            className="animate-spin ml-auto"
-            aria-label="В работе"
-          />
-        ) : c.state === "error" ? (
-          <CircleAlert
-            size={14}
-            className="ml-auto failure"
-            aria-label="Ошибка"
-          />
-        ) : (
-          <time className="ml-auto">{chatDate(c.updated)}</time>
-        )}
-      </button>
+      <div key={c.id} className="thread-link">
+        <button
+          title={c.title}
+          onClick={() => choose(c.id)}
+          aria-current={c.id === chat ? "page" : undefined}
+          className={"row chat-row " + (c.id === chat ? "selected" : "")}
+        >
+          {!!c.pinned && <Pin size={12} />}
+          <span className="truncate">{c.title}</span>
+          {["pending", "streaming", "queued"].includes(c.state) ? (
+            <LoaderCircle
+              size={13}
+              className="animate-spin ml-auto"
+              aria-label="В работе"
+            />
+          ) : c.state === "error" ? (
+            <CircleAlert
+              size={14}
+              className="ml-auto failure"
+              aria-label="Ошибка"
+            />
+          ) : (
+            <time className="ml-auto">{chatDate(c.updated)}</time>
+          )}
+        </button>
+        <button
+          className="icon more"
+          title={"Действия · " + c.title}
+          onClick={() => options(c)}
+        >
+          <Ellipsis size={15} />
+        </button>
+      </div>
     );
   }
   const message = error || network || modelError;
@@ -543,15 +753,36 @@ export default function App() {
           <button
             className="row"
             onClick={() => {
-              search("");
               show("search");
             }}
           >
             <Search size={17} />
             Поиск чатов<kbd className="ml-auto">Ctrl K</kbd>
           </button>
+          {chats.some((c) => c.archived) && (
+            <button className="row" onClick={() => show("archive")}>
+              <Archive size={16} />
+              Архив
+            </button>
+          )}
         </nav>
         <div className="history flex-1 overflow-y-auto">
+          {Array.from(drafts.current.entries())
+            .filter(([id]) => id !== chat && !chats.some((c) => c.id === id))
+            .map(([id, d]) => (
+              <button
+                key={id}
+                className="row"
+                onClick={() => choose(id, d.folder)}
+                title="Продолжить черновик"
+              >
+                <PencilLine size={14} />
+                <span className="truncate">
+                  Черновик · {d.text || d.files[0]?.name}
+                </span>
+              </button>
+            ))}
+
           <h3>
             Проекты
             {!!projects.length && (
@@ -573,7 +804,7 @@ export default function App() {
             </button>
           )}
           {projects.map((p) => {
-            const threads = chats.filter((c) => c.project === p.id);
+            const threads = unarchived.filter((c) => c.project === p.id);
             const closed = folded.includes(p.id);
             return (
               <div key={p.id} className="project-group">
@@ -702,9 +933,25 @@ export default function App() {
             <>
               <span className="divider">/</span>
               <span className="title truncate">{title}</span>
+              <button
+                className="icon"
+                title="Действия с чатом"
+                onClick={() => options(selected!)}
+              >
+                <Ellipsis size={16} />
+              </button>
             </>
           )}
           <span className="ml-auto" />
+          {project && (
+            <button
+              className="icon"
+              title="Изменения Git"
+              onClick={() => show("git")}
+            >
+              <GitBranch size={16} />
+            </button>
+          )}
           {project && (
             <button className="open-files" onClick={() => setEditing(true)}>
               <Files size={16} />
@@ -742,12 +989,41 @@ export default function App() {
           >
             <div className="column">
               {turns.map((t) => (
-                <article key={t.id}>
-                  <div className="bubble">{t.prompt}</div>
+                <article key={t.id} id={"turn-" + t.id}>
+                  <div className="bubble">
+                    {t.files && (
+                      <div className="sent-files">
+                        {JSON.parse(t.files).map((name: string, i: number) => (
+                          <button
+                            key={i}
+                            onClick={async () => {
+                              try {
+                                const items = await api("attachments/" + t.id);
+                                if (current.current === t.chat) {
+                                  setPreview(items[i]);
+                                  show("preview");
+                                }
+                              } catch (e) {
+                                setError((e as Error).message);
+                              }
+                            }}
+                          >
+                            <FileText size={13} />
+                            {name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {t.prompt}
+                  </div>
                   <div className="byline flex gap-2 items-center">
                     <Logo size={19} />
                     {t.model || "Codex CLI"}
                     <small className="by-account">{t.label}</small>
+                    {t.mode && t.mode !== "normal" && (
+                      <small className="transfer-tag">{modes[t.mode]}</small>
+                    )}
+                    {!!t.web && <Globe size={14} aria-label="Веб-поиск" />}
                     {t.transferred > 0 && (
                       <small
                         className="transfer-tag"
@@ -763,6 +1039,7 @@ export default function App() {
                       сообщений — {t.omitted}.
                     </div>
                   )}
+                  <Progress turn={t} />
                   {t.answer && <Answer text={t.answer} />}
                   {t.diff && <Changes patch={t.diff} />}
                   {pending(t) ? (
@@ -777,6 +1054,45 @@ export default function App() {
                   ) : (
                     <div className="flex items-center gap-3 mt-2 text-xs text-[var(--muted)]">
                       {t.answer && <CopyText text={t.answer} />}
+                      <button
+                        className="copy"
+                        disabled={!available}
+                        title="Изменить и повторить в новой ветке"
+                        onClick={() => branch(t, true)}
+                      >
+                        <RotateCcw size={15} />
+                      </button>
+                      <button
+                        className="copy"
+                        disabled={!available}
+                        title="Создать ветку после ответа"
+                        onClick={() => branch(t)}
+                      >
+                        <GitFork size={15} />
+                      </button>
+                      {t.mode === "plan" &&
+                        t.state === "done" &&
+                        project &&
+                        t === turns.at(-1) && (
+                          <button
+                            className="copy"
+                            disabled={!!draft || !!files.length}
+                            onClick={() => {
+                              changeMode("normal");
+                              setWrite(true);
+                              setDraft(
+                                "Выполни предложенный план и проверь результат.",
+                              );
+                            }}
+                          >
+                            Перейти к выполнению
+                          </button>
+                        )}
+                      {t.tokens > 0 && (
+                        <span className="ml-auto">
+                          {t.tokens.toLocaleString("ru")} ток.
+                        </span>
+                      )}
                       {t.state === "stopped" && "Остановлено"}
                     </div>
                   )}
@@ -816,156 +1132,313 @@ export default function App() {
                 {!loading && <DeskCat awake={!!draft} />}
               </div>
             )}
-            <div className={"composer " + (expanded ? "expanded" : "")}>
-              <textarea
-                ref={box}
-                aria-label="Сообщение"
-                rows={1}
-                placeholder={
-                  project
-                    ? "Что нужно изменить или проверить?"
-                    : "Опишите задачу или задайте вопрос…"
-                }
-                value={draft}
-                maxLength={60000}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === "Enter" &&
-                    !e.shiftKey &&
-                    !e.nativeEvent.isComposing
-                  ) {
+            {!!selected?.archived ? (
+              <button
+                className="primary mx-auto mb-4"
+                onClick={() => changeChat(selected, { archived: 0 })}
+              >
+                <ArchiveRestore size={16} />
+                Вернуть из архива
+              </button>
+            ) : (
+              <>
+                <div
+                  className={"composer " + (expanded ? "expanded" : "")}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
                     e.preventDefault();
-                    send();
-                  }
-                }}
-              />
-              <div className="controls">
-                <label className="source" title="Модель Codex">
-                  <span className="truncate">
-                    {model
-                      ? choice?.name || model
-                      : connected.length > 1
-                        ? "Автовыбор модели"
-                        : choice?.name || "Модель"}
-                  </span>
-                  <ChevronDown size={13} />
-                  <select
-                    aria-label="Модель"
-                    value={model}
+                    addFiles(Array.from(e.dataTransfer.files));
+                  }}
+                >
+                  <input
+                    ref={input}
+                    hidden
+                    multiple
+                    type="file"
+                    aria-label="Файлы для сообщения"
                     onChange={(e) => {
-                      setModel(e.target.value);
-                      setEffort(
-                        models.find((m) => m.id === e.target.value)
-                          ?.defaultEffort || "",
-                      );
-                      setError("");
+                      addFiles(Array.from(e.target.files || []));
+                      e.target.value = "";
                     }}
-                  >
-                    <option value="">По умолчанию</option>
-                    {model && !choice && (
-                      <option disabled value={model}>
-                        {model} недоступна
-                      </option>
-                    )}
-                    {models.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {!!choice?.efforts.length &&
-                  (model || connected.length <= 1) && (
-                    <label className="source" title="Уровень рассуждений">
-                      <ChartNoAxesColumn size={15} />
+                  />
+                  {!!files.length && (
+                    <FileStrip
+                      files={files}
+                      remove={(i) =>
+                        attach(files.filter((_, index) => index !== i))
+                      }
+                    />
+                  )}
+                  {reading && <small>Читаю вложения…</small>}
+                  <textarea
+                    ref={box}
+                    aria-label="Сообщение"
+                    rows={1}
+                    onPaste={(e) => {
+                      if (e.clipboardData.files.length) {
+                        e.preventDefault();
+                        addFiles(Array.from(e.clipboardData.files));
+                      }
+                    }}
+                    disabled={sending}
+                    placeholder={
+                      mode === "plan"
+                        ? "Что нужно спланировать?"
+                        : mode === "review"
+                          ? "Какие изменения в проекте проверить?"
+                          : project
+                            ? "Что нужно изменить или проверить?"
+                            : "Опишите задачу или задайте вопрос…"
+                    }
+                    value={draft}
+                    maxLength={60000}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (
+                        e.key === "Enter" &&
+                        !e.shiftKey &&
+                        !e.nativeEvent.isComposing
+                      ) {
+                        e.preventDefault();
+                        send();
+                      }
+                    }}
+                  />
+                  <div className="controls">
+                    <button
+                      className="icon"
+                      disabled={!available || mode === "review"}
+                      title="Прикрепить файлы"
+                      onClick={() => input.current?.click()}
+                    >
+                      <Paperclip size={17} />
+                    </button>
+                    <button
+                      className="icon web"
+                      disabled={mode === "review" || sending}
+                      title="Поиск в интернете"
+                      aria-pressed={web}
+                      onClick={() => setWeb(!web)}
+                    >
+                      <Globe size={17} />
+                    </button>
+                    <label className="source" title="Модель Codex">
                       <span className="truncate">
-                        {efforts[level] || level || "Авто"}
+                        {model
+                          ? choice?.name || model
+                          : connected.length > 1
+                            ? "Автовыбор модели"
+                            : choice?.name || "Модель"}
                       </span>
                       <ChevronDown size={13} />
                       <select
-                        aria-label="Уровень рассуждений"
-                        value={level}
+                        aria-label="Модель"
+                        value={model}
                         onChange={(e) => {
-                          setModel(choice.id);
-                          setEffort(e.target.value);
+                          setModel(e.target.value);
+                          setEffort(
+                            models.find((m) => m.id === e.target.value)
+                              ?.defaultEffort || "",
+                          );
+                          setError("");
                         }}
                       >
-                        {choice.efforts.map((v) => (
-                          <option key={v} value={v}>
-                            {efforts[v] || v}
+                        <option value="">По умолчанию</option>
+                        {model && !choice && (
+                          <option disabled value={model}>
+                            {model} недоступна
+                          </option>
+                        )}
+                        {models.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {!!choice?.efforts.length &&
+                      (model || connected.length <= 1) && (
+                        <label className="source" title="Уровень рассуждений">
+                          <ChartNoAxesColumn size={15} />
+                          <span className="truncate">
+                            {efforts[level] || level || "Авто"}
+                          </span>
+                          <ChevronDown size={13} />
+                          <select
+                            aria-label="Уровень рассуждений"
+                            value={level}
+                            onChange={(e) => {
+                              setModel(choice.id);
+                              setEffort(e.target.value);
+                            }}
+                          >
+                            {choice.efforts.map((v) => (
+                              <option key={v} value={v}>
+                                {efforts[v] || v}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    <span className="flex-1" />
+                    {draft.length > 5000 && (
+                      <small>{draft.length} / 60000</small>
+                    )}
+                    <button
+                      className="icon"
+                      onClick={() => {
+                        expand(!expanded);
+                        box.current?.focus();
+                      }}
+                      title={expanded ? "Свернуть" : "Развернуть"}
+                    >
+                      {expanded ? (
+                        <Minimize2 size={16} />
+                      ) : (
+                        <Maximize2 size={16} />
+                      )}
+                    </button>
+                    {active ? (
+                      <button
+                        aria-label="Остановить"
+                        disabled={stopping}
+                        className="send"
+                        onClick={stop}
+                      >
+                        <Square size={15} fill="currentColor" />
+                      </button>
+                    ) : (
+                      <button
+                        className="send"
+                        aria-label="Отправить"
+                        disabled={
+                          (!draft.trim() && !files.length) || !available
+                        }
+                        onClick={send}
+                      >
+                        <ArrowUp size={19} strokeWidth={2.25} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="under">
+                  <ModePicker
+                    mode={mode}
+                    change={changeMode}
+                    project={!!project}
+                    disabled={!available}
+                  />
+                  {mode !== "normal" && (
+                    <span className="safe-mode">
+                      <Eye size={14} /> Только чтение
+                    </span>
+                  )}
+                  {project && mode === "normal" && (
+                    <label className="source" title="Разрешения Codex">
+                      {write ? <PencilLine size={15} /> : <Eye size={16} />}
+                      <span className="truncate">
+                        {write ? "Правки в проекте" : "Только чтение"}
+                      </span>
+                      <ChevronDown size={13} />
+                      <select
+                        aria-label="Разрешения Codex"
+                        value={write ? "write" : "read"}
+                        onChange={(e) => setWrite(e.target.value === "write")}
+                      >
+                        <option value="write">Правки в проекте</option>
+                        <option value="read">Только чтение</option>
+                      </select>
+                    </label>
+                  )}
+
+                  {(connected.length > 1 || account) && (
+                    <label className="source" title="Аккаунт для запроса">
+                      <UserRound size={14} />
+                      <span className="truncate">
+                        {account
+                          ? connected.find((c) => c.id === account)?.label ||
+                            "Недоступен"
+                          : "По очереди"}
+                      </span>
+                      <ChevronDown size={12} />
+                      <select
+                        aria-label="Аккаунт для запроса"
+                        value={account}
+                        onChange={(e) => setAccount(e.target.value)}
+                      >
+                        <option value="">По очереди</option>
+                        {account &&
+                          !connected.some((c) => c.id === account) && (
+                            <option disabled value={account}>
+                              Недоступен
+                            </option>
+                          )}
+                        {connected.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.label}
                           </option>
                         ))}
                       </select>
                     </label>
                   )}
-                <span className="flex-1" />
-                {draft.length > 5000 && <small>{draft.length} / 60000</small>}
-                <button
-                  className="icon"
-                  onClick={() => {
-                    expand(!expanded);
-                    box.current?.focus();
-                  }}
-                  title={expanded ? "Свернуть" : "Развернуть"}
-                >
-                  {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-                </button>
-                {active ? (
-                  <button
-                    aria-label="Остановить"
-                    disabled={stopping}
-                    className="send"
-                    onClick={stop}
-                  >
-                    <Square size={15} fill="currentColor" />
-                  </button>
-                ) : (
-                  <button
-                    className="send"
-                    aria-label="Отправить"
-                    disabled={!draft.trim() || sending || loading || picking}
-                    onClick={send}
-                  >
-                    <ArrowUp size={19} strokeWidth={2.25} />
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="under">
-              {project && (
-                <label className="source" title="Разрешения Codex">
-                  {write ? <PencilLine size={15} /> : <Eye size={16} />}
-                  <span className="truncate">
-                    {write ? "Правки в проекте" : "Только чтение"}
-                  </span>
-                  <ChevronDown size={13} />
-                  <select
-                    aria-label="Разрешения Codex"
-                    value={write ? "write" : "read"}
-                    onChange={(e) => setWrite(e.target.value === "write")}
-                  >
-                    <option value="write">Правки в проекте</option>
-                    <option value="read">Только чтение</option>
-                  </select>
-                </label>
-              )}
-
-              {!project && <span>Чат без проекта</span>}
-              {connected.length > 1 && (
-                <button onClick={() => show("browser")}>Общая история</button>
-              )}
-              {empty && (
-                <button
-                  className="keyhint ml-auto"
-                  title="Горячие клавиши"
-                  onClick={() => show("keys")}
-                >
-                  <kbd>Shift</kbd>
-                  <kbd>Enter</kbd> новая строка
-                </button>
-              )}
-            </div>
+                  {web && (
+                    <button className="search-on" onClick={() => setWeb(false)}>
+                      Веб-поиск <X size={12} />
+                    </button>
+                  )}
+                  {empty && !web && (
+                    <button
+                      className="keyhint ml-auto"
+                      title="Горячие клавиши"
+                      onClick={() => show("keys")}
+                    >
+                      <kbd>Shift</kbd>
+                      <kbd>Enter</kbd> новая строка
+                    </button>
+                  )}
+                </div>
+                {empty &&
+                  !loading &&
+                  !draft &&
+                  !files.length &&
+                  mode === "normal" && (
+                    <div className="starters">
+                      <button onClick={() => changeMode("plan")}>
+                        <ListChecks size={15} />
+                        Составить план
+                      </button>
+                      {project ? (
+                        <button
+                          onClick={() => {
+                            changeMode("review");
+                            setDraft(
+                              "Проверь незакоммиченные изменения. Найди ошибки и укажи файлы и строки.",
+                            );
+                          }}
+                        >
+                          <GitPullRequest size={15} />
+                          Проверить код
+                        </button>
+                      ) : (
+                        <button onClick={() => input.current?.click()}>
+                          <FileText size={15} />
+                          Разобрать файл
+                        </button>
+                      )}
+                      <button
+                        aria-pressed={web}
+                        onClick={() => {
+                          setWeb(!web);
+                          box.current?.focus();
+                        }}
+                      >
+                        <Globe size={15} />
+                        Искать в сети
+                      </button>
+                    </div>
+                  )}
+              </>
+            )}
           </div>
         </div>
       </main>
@@ -993,7 +1466,15 @@ export default function App() {
             if (e.target === e.currentTarget) show("");
           }}
         >
-          <section className={dialog === "browser" ? "accounts-panel" : undefined}>
+          <section
+            className={
+              dialog === "browser"
+                ? "accounts-panel"
+                : dialog === "git" || dialog === "preview"
+                  ? "git-panel"
+                  : undefined
+            }
+          >
             <div className="modal-title flex items-center justify-between mb-4">
               <h2 id="modal-heading">
                 {
@@ -1002,6 +1483,11 @@ export default function App() {
                     keys: "Горячие клавиши",
 
                     search: "Поиск чатов",
+                    preview: preview?.name,
+                    remove: "Удалить чат?",
+                    archive: "Архив",
+                    chat: "Действия с чатом",
+                    git: "Изменения Git",
                     projects: "Выбрать проект",
                     help: "Как пользоваться GPT Studio",
                   }[dialog]
@@ -1011,34 +1497,161 @@ export default function App() {
                 <X size={18} />
               </button>
             </div>
-            {dialog === "search" ? (
-              <>
-                <input
-                  value={query}
-                  onChange={(e) => search(e.target.value)}
-                  aria-label="Название чата"
-                  placeholder="Название чата"
-                />
-                {chats
-                  .filter((c) =>
-                    c.title.toLowerCase().includes(query.toLowerCase()),
-                  )
-                  .map((c) => (
-                    <button
-                      key={c.id}
-                      className="row"
-                      onClick={() => choose(c.id)}
-                    >
-                      <MessageSquare size={16} />
-                      <span className="truncate">{c.title}</span>
-                    </button>
-                  ))}
-                {!chats.some((c) =>
-                  c.title.toLowerCase().includes(query.toLowerCase()),
-                ) && <p>Чаты не найдены</p>}
-              </>
+            {dialog === "search" || dialog === "archive" ? (
+              <SearchChats
+                chats={chats}
+                archive={dialog === "archive"}
+                choose={(id, turn) => choose(id, null, turn)}
+              />
             ) : (
               <>
+                {dialog === "git" && project && (
+                  <GitPanel
+                    id={project.id}
+                    review={() => {
+                      if (files.length) {
+                        setError("Уберите вложения перед ревью кода.");
+                        show("");
+                        return;
+                      }
+                      show("");
+                      changeMode("review");
+                      setDraft(
+                        (d) =>
+                          d ||
+                          "Проверь незакоммиченные изменения. Найди ошибки и укажи файлы и строки.",
+                      );
+                    }}
+                  />
+                )}
+                {dialog === "preview" &&
+                  preview &&
+                  (preview.image ? (
+                    <img
+                      src={preview.image}
+                      alt={preview.name}
+                      className="max-h-[60vh] mx-auto"
+                    />
+                  ) : (
+                    <pre className="preview-text">{preview.text}</pre>
+                  ))}
+                {dialog === "remove" && manageChat && (
+                  <>
+                    <p>
+                      «{manageChat.title}» и его вложения исчезнут из локальной
+                      истории GPT Studio. Восстановить чат нельзя. Ветки и
+                      данные Codex CLI сохранятся.
+                    </p>
+                    <div className="flex justify-end gap-3">
+                      <button onClick={() => show("chat")}>Отмена</button>
+                      <button
+                        className="primary"
+                        onClick={async () => {
+                          try {
+                            await api("chats/" + manageChat.id + "/delete", {});
+                            if (chat === manageChat.id)
+                              await choose(undefined, manageChat.project);
+                            drafts.current.delete(manageChat.id);
+                            await list();
+                            show("");
+                          } catch (e) {
+                            report((e as Error).message);
+                          }
+                        }}
+                      >
+                        Удалить чат
+                      </button>
+                    </div>
+                    {feedback && <p role="alert">{feedback}</p>}
+                  </>
+                )}
+                {dialog === "chat" && manageChat && (
+                  <>
+                    <form
+                      className="rename"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        changeChat(manageChat, { title: newTitle });
+                      }}
+                    >
+                      <input
+                        aria-label="Имя чата"
+                        maxLength={120}
+                        value={newTitle}
+                        onChange={(e) => rename(e.target.value)}
+                      />
+                      <button
+                        className="primary"
+                        disabled={
+                          !newTitle.trim() || newTitle === manageChat.title
+                        }
+                      >
+                        Сохранить
+                      </button>
+                    </form>
+                    <button
+                      className="row"
+                      onClick={() =>
+                        changeChat(manageChat, {
+                          pinned: !manageChat.pinned ? 1 : 0,
+                        })
+                      }
+                    >
+                      {manageChat.pinned ? (
+                        <>
+                          <PinOff size={16} />
+                          Открепить
+                        </>
+                      ) : (
+                        <>
+                          <Pin size={16} />
+                          Закрепить
+                        </>
+                      )}
+                    </button>
+                    <button
+                      className="row"
+                      onClick={() =>
+                        changeChat(manageChat, {
+                          archived: manageChat.archived ? 0 : 1,
+                        })
+                      }
+                    >
+                      {manageChat.archived ? (
+                        <>
+                          <ArchiveRestore size={16} />
+                          Вернуть из архива
+                        </>
+                      ) : (
+                        <>
+                          <Archive size={16} />В архив
+                        </>
+                      )}
+                    </button>
+                    <button
+                      className="row"
+                      onClick={() =>
+                        api("chats/" + manageChat.id + "/export", {})
+                          .then((d) => report("Сохранено в " + d.path))
+                          .catch((e) => report(e.message))
+                      }
+                    >
+                      <Download size={16} />
+                      Экспорт в Markdown
+                    </button>
+                    <button
+                      className="row remove-chat"
+                      onClick={() => {
+                        report("");
+                        show("remove");
+                      }}
+                    >
+                      <Trash2 size={16} />
+                      Удалить…
+                    </button>
+                    {feedback && <p role="status">{feedback}</p>}
+                  </>
+                )}
                 {dialog === "keys" && (
                   <dl className="keys">
                     {[
@@ -1104,6 +1717,20 @@ export default function App() {
                       анализа без записи выберите «Только чтение». Эта настройка
                       действует на Codex, вручную файлы можно сохранять в обоих
                       режимах.
+                    </p>
+                    <p>
+                      Прикрепляйте до 6 файлов общим размером до 8 МБ.
+                      Поддерживаются изображения PNG, JPEG, WebP, текст UTF-8,
+                      PDF и DOCX с текстом до 60 000 символов. Вложения
+                      сохраняются в локальной истории. При смене аккаунта
+                      передаётся текст, изображения при необходимости прикрепите
+                      ещё раз.
+                    </p>
+                    <p>
+                      «План» и «Ревью» работают без записи. Поиск в сети
+                      подключает инструмент Codex у совместимых моделей. Для
+                      повторного запроса нажмите стрелку под ответом,
+                      отредактируйте сообщение в новой ветке и отправьте его.
                     </p>
                     <p>
                       Enter отправляет запрос. Shift + Enter добавляет строку.
