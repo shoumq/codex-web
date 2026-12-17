@@ -71,9 +71,17 @@ def build():
                     add(node,"File",Id=file_id,Source=str(item),Name=item.name)
         directory(root,app)
         link=component(menu,"StartMenu")
+        add(link,"RemoveFolder",Id="EmptyPrograms",Directory="Programs",On="uninstall")
         add(link,"Shortcut",Id="StartRelay",Name="GPT Studio",Target="[#PythonGUI]",
             Arguments='-B -X utf8 "[INSTALLDIR]desktop.py"',WorkingDirectory="INSTALLDIR",Icon="Relay.ico")
+        add(product,"UIRef",Id="WixUI_Common")
         ui=add(product,"UI")
+        for style,size in [("Normal","8"),("Bigger","12"),("Title","9")]:
+            add(ui,"TextStyle",Id="WixUI_Font_"+style,FaceName="Tahoma",Size=size)
+        add(product,"Property",Id="DefaultUIFont",Value="WixUI_Font_Normal")
+        for dialog_id in ("ErrorDlg","FatalError","FilesInUse","MsiRMFilesInUse","UserExit","ExitDialog"):
+            add(ui,"DialogRef",Id=dialog_id)
+        add(ui,"Publish",Dialog="ExitDialog",Control="Finish",Event="EndDialog",Value="Return",Order="999").text="1"
         dialog=add(ui,"Dialog",Id="InstallRelay",Width="345",Height="163",Title="GPT Studio")
         add(dialog,"Control",Id="Heading",Type="Text",X="18",Y="15",Width="308",Height="20",
             Text="Установка GPT Studio "+VERSION)
@@ -88,7 +96,9 @@ def build():
         add(sequence,"Show",Dialog="InstallRelay",Before="ExecuteAction").text="NOT Installed AND UILevel = 5"
         ET.ElementTree(wix).write(tmp/"relay.wxs",encoding="utf-8",xml_declaration=True)
         subprocess.run([WIX/"candle.exe","-nologo","-arch","x64","relay.wxs"],cwd=tmp,check=True)
-        subprocess.run([WIX/"light.exe","-nologo","-out",DIST/"GPT-Studio-Windows-x64.msi",
+        # This package is intentionally per-user only (ICE91 warns about ALLUSERS installs).
+        subprocess.run([WIX/"light.exe","-nologo","-ext",WIX/"WixUIExtension.dll","-cultures:ru-ru","-sice:ICE91",
+                        "-out",DIST/"GPT-Studio-Windows-x64.msi",
                         "-pdbout",CACHE/"Relay.wixpdb","relay.wixobj"],cwd=tmp,check=True)
 
 

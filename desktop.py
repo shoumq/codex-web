@@ -104,15 +104,10 @@ def main(data=None, probe=None):
     window.events.closing += confirm_unsaved
     worker = threading.Thread(target=backend,daemon=True)
     worker.start()
-    try:
-        if not ready.wait(30) or errors:
-            raise RuntimeError(errors[0] if errors else "Сервер не запустился.")
-        if not probe:
-            updater.start()
-        icon = Path(__file__).with_name("relay.ico")
-        webview.start(probe, (window,) if probe else None, gui="edgechromium" if windows else "cocoa",
-                      private_mode=True, icon=str(icon) if windows and icon.is_file() else None)
-    finally:
+
+    def shutdown(notification=None):
+        if stop.is_set():
+            return
         stop.set()
         worker.join(timeout=9)
         sock.close()
@@ -122,6 +117,27 @@ def main(data=None, probe=None):
             signal[0].CloseHandle(signal[1])
         if not windows:
             lock.close()
+
+    observer = None
+    try:
+        if not ready.wait(30) or errors:
+            raise RuntimeError(errors[0] if errors else "Сервер не запустился.")
+        if not probe:
+            updater.start()
+            if sys.platform == "darwin":
+                # Quit from the app menu may exit Cocoa without unwinding webview.start.
+                from AppKit import NSApplicationWillTerminateNotification
+                from Foundation import NSNotificationCenter
+                center = NSNotificationCenter.defaultCenter()
+                observer = center.addObserverForName_object_queue_usingBlock_(
+                    NSApplicationWillTerminateNotification, None, None, shutdown)
+        icon = Path(__file__).with_name("relay.ico")
+        webview.start(probe, (window,) if probe else None, gui="edgechromium" if windows else "cocoa",
+                      private_mode=True, icon=str(icon) if windows and icon.is_file() else None)
+    finally:
+        if observer is not None:
+            center.removeObserver_(observer)
+        shutdown()
 
 
 if __name__ == "__main__":
