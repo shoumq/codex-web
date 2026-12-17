@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT/".local/release"
 DIST = ROOT/"dist/downloads"
 WIX = CACHE/"wix3"
-VERSION = "2.1.1"
+VERSION = (ROOT/"studio_version.txt").read_text().strip()
 UPGRADE = uuid.UUID("F18901BA-FC57-45BD-A794-5015381A320C")
 
 
@@ -33,7 +33,7 @@ def build():
             for name in data.namelist():
                 if name.startswith("Relay/runtime/") and not name.startswith("Relay/runtime/bin/"):
                     data.extract(name,tmp)
-        for filename in ["accounts.py","storage.py","desktop.py","codex_client.py","projects.py","server.py","relay.ico"]:
+        for filename in ["accounts.py","storage.py","desktop.py","codex_client.py","projects.py","server.py","updates.py","studio_release.py","studio_version.txt","relay.ico"]:
             shutil.copyfile(ROOT/filename,root/filename)
         wix=ET.Element("Wix",xmlns="http://schemas.microsoft.com/wix/2006/wi")
         product=add(wix,"Product",Id="*",Name="GPT Studio",Language="1049",Codepage="1251",

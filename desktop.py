@@ -13,6 +13,7 @@ import traceback
 def main(data=None, probe=None):
     import uvicorn
     import webview
+    from updates import Updater
     from server import HOST, create_app, cli_root, reopen_signal, read_theme
 
     windows = os.name=="nt"
@@ -51,11 +52,13 @@ def main(data=None, probe=None):
 
     # Create SQLite and all asyncio resources in the thread that serves requests.
     stop = threading.Event()
+    updater = Updater(data, stop)
     ready = threading.Event()
     errors = []
 
     async def serve():
         app = create_app(data,secret,port=port,picker=pick)
+        app.state.updater = updater
         server = uvicorn.Server(uvicorn.Config(app,host=HOST,port=port,proxy_headers=False,
             access_log=False,log_config=None,ws="none",timeout_graceful_shutdown=2))
         task = asyncio.create_task(server.serve(sockets=[sock]))
@@ -104,6 +107,8 @@ def main(data=None, probe=None):
     try:
         if not ready.wait(30) or errors:
             raise RuntimeError(errors[0] if errors else "Сервер не запустился.")
+        if not probe:
+            updater.start()
         icon = Path(__file__).with_name("relay.ico")
         webview.start(probe, (window,) if probe else None, gui="edgechromium" if windows else "cocoa",
                       private_mode=True, icon=str(icon) if windows and icon.is_file() else None)
@@ -111,6 +116,8 @@ def main(data=None, probe=None):
         stop.set()
         worker.join(timeout=9)
         sock.close()
+        if not worker.is_alive() and not errors and not probe:
+            updater.install()
         if signal:
             signal[0].CloseHandle(signal[1])
         if not windows:

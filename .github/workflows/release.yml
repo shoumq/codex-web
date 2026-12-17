@@ -1,0 +1,89 @@
+name: GPT Studio release
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: python packaging/stamp.py
+      - name: Build interface
+        working-directory: frontend
+        run: |
+          npx --yes pnpm@11.25.0 install --frozen-lockfile --config.node-linker=hoisted --ignore-scripts
+          npm run build
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        run: |
+          python -m pip install uv==0.13.17
+          ./packaging/build.ps1 -WindowsOnly
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: runner.os == 'macOS'
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Build and verify both Mac architectures
+        if: runner.os == 'macOS'
+        run: |
+          python -m pip install uv==0.13.17
+          python packaging/macos.py
+          for archive in dist/downloads/*.zip; do
+            dir=$(mktemp -d)
+            ditto -x -k "$archive" "$dir"
+            codesign --verify --deep --strict --verbose "$dir/GPT Studio.app"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ runner.os }}
+          path: dist/downloads/GPT-Studio-*
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: studio-production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: dist/downloads
+      - run: |
+          python3 packaging/stamp.py
+          python3 packaging/checksums.py
+          (cd dist/downloads && sha256sum -c SHA256SUMS.txt)
+          python3 -m venv .venv
+          .venv/bin/python -m pip install cryptography==51.0.1 PyNaCl==1.6.2
+          .venv/bin/python tests/release_updates.py
+      - name: Sign and publish over SSH
+        run: .venv/bin/python packaging/publish.py
+        env:
+          STUDIO_SSH_KEY: ${{ secrets.STUDIO_SSH_KEY }}
+          STUDIO_SIGNING_KEY: ${{ secrets.STUDIO_SIGNING_KEY }}

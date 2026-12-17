@@ -126,6 +126,7 @@ export default function App() {
   const [chats, setChats] = useState<Chat[]>([]);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [chat, setChat] = useState("");
+  const [update, setUpdate] = useState<string>();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [network, setNetwork] = useState("");
   const [working, setWorking] = useState("");
@@ -224,7 +225,9 @@ export default function App() {
   }
   async function check() {
     try {
-      setAccounts((await api("status")).accounts);
+      const status = await api("status");
+      setAccounts(status.accounts);
+      setUpdate(status.update);
       setNetwork("");
     } catch (e) {
       setNetwork(
@@ -647,6 +650,11 @@ export default function App() {
               </button>
             ))}
           </div>
+        )}
+        {update && (
+          <p role="status" className="px-3 py-2 text-xs text-[var(--muted)]">
+            Версия {update} установится при выходе из GPT Studio.
+          </p>
         )}
         <div className="rail-foot">
           <button className="status row" onClick={() => show("browser")}>

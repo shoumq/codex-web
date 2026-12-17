@@ -1,4 +1,5 @@
 # Windows build host. Run after building the Next.js export with build.bat.
+param([switch]$WindowsOnly)
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
@@ -22,6 +23,7 @@ try {
     Invoke-RelayBuildCommand node @('packaging/icons.cjs')
     Invoke-RelayBuildCommand python @('package.py')
     Invoke-RelayBuildCommand python @('packaging/windows.py')
+    if ($WindowsOnly) { return }
     $signer = 'apple-codesign-0.29.0-x86_64-pc-windows-msvc'
     $archive = Join-Path $work "$signer.zip"
     if (-not (Test-Path $archive)) {

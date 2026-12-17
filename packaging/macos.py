@@ -74,10 +74,11 @@ def build(arch, uv, rcodesign):
     launcher=CACHE/("Relay-"+goarch)
     env=dict(os.environ,GOOS="darwin",CGO_ENABLED="0",GOARCH=goarch)
     subprocess.run(["go","build","-trimpath","-o",launcher,ROOT/"packaging/launcher.go"],env=env,check=True)
+    version = (ROOT/"studio_version.txt").read_text().strip()
     info=dict(CFBundleName="GPT Studio",CFBundleDisplayName="GPT Studio",
               CFBundleIdentifier="com.eder4ik.relaydesktop",CFBundleExecutable="Relay",
               CFBundlePackageType="APPL",CFBundleInfoDictionaryVersion="6.0",
-              CFBundleShortVersionString="2.1.1",CFBundleVersion="211",CFBundleIconFile="Studio.icns",
+              CFBundleShortVersionString=version,CFBundleVersion=version,CFBundleIconFile="Studio.icns",
               NSHighResolutionCapable=True,LSMinimumSystemVersion="13.0",
               NSAppTransportSecurity={"NSAllowsLocalNetworking":True})
     output=DIST/f"GPT-Studio-macOS-{label}.zip"
@@ -119,7 +120,7 @@ def build(arch, uv, rcodesign):
                     or file.suffix in (".exe",".dll",".pyc",".pyd")):
                 continue
             add(SITE+path,file.read_bytes())
-        for n in ("desktop.py","server.py","codex_client.py","accounts.py","storage.py","projects.py"):
+        for n in ("desktop.py","server.py","codex_client.py","accounts.py","storage.py","projects.py","updates.py","studio_release.py","studio_version.txt"):
             add(SITE+n,(ROOT/n).read_bytes())
         for f in sorted((ROOT/"frontend/out").rglob("*")):
             if f.is_file():

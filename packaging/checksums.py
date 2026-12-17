@@ -1,17 +1,27 @@
-"""Generate a checksum file only for the public release payloads."""
+"""Assemble the website and checksums from the three completed builds."""
 from pathlib import Path
-import hashlib
+import re
 import shutil
+import sys
 
 folder = Path(__file__).resolve().parent
-output = folder.parent/"dist/downloads"
-shutil.copyfile(folder/"INSTALL.txt",output/"INSTALL.txt")
-logos = ["gpt-studio-dark.svg", "gpt-studio-mark.svg"]
-for name in logos:
-    shutil.copyfile(folder.parent/"assets/branding"/name,output/name)
-names = logos + ["GPT-Studio-Windows-x64.msi","GPT-Studio-macOS-Apple-Silicon.zip","GPT-Studio-macOS-Intel.zip","INSTALL.txt"]
-with (output/"SHA256SUMS.txt").open("w",encoding="ascii",newline="\n") as sums:
-    for name in names:
-        with (output/name).open("rb") as file:
-            digest=hashlib.file_digest(file,"sha256").hexdigest()
-        sums.write(f"{digest}  {name}\n")
+root = folder.parent
+sys.path.insert(0, str(root))
+from studio_release import PACKAGES, FILES, describe, version_number
+
+output = root/"dist/downloads"
+version = (root/"studio_version.txt").read_text().strip()
+version_number(version)
+for name in ("INSTALL.txt", "index.html"):
+    text = (folder/name).read_text(encoding="utf-8").replace("2.1.3", version, 1 if name == "INSTALL.txt" else -1)
+    if name == "index.html":
+        for package in PACKAGES:
+            size = round((output/package).stat().st_size / 1_000_000)
+            text = re.sub(r'(' + re.escape(package) + r'[^\n]*?· )\d+ МБ', rf'\g<1>{size} МБ', text)
+    (output/name).write_text(text, encoding="utf-8", newline="\n")
+for name in ("gpt-studio-dark.svg", "gpt-studio-mark.svg"):
+    shutil.copyfile(root/"assets/branding"/name, output/name)
+with (output/"SHA256SUMS.txt").open("w", encoding="ascii", newline="\n") as sums:
+    for name in FILES:
+        if name != "SHA256SUMS.txt":
+            sums.write(f"{describe(output/name)['sha256']}  {name}\n")

@@ -155,7 +155,9 @@ def create_app(directory, secret, factory=Client, port=PORT, launch=False,accoun
 
     @app.get("/api/status")
     async def status():
-        return {"accounts":[w.summary() for w in workers.values()]}
+        updater = getattr(app.state, "updater", None)
+        return {"accounts":[w.summary() for w in workers.values()],
+                "update": updater.ready if updater else None}
 
     @app.post("/api/accounts")
     async def add_account():

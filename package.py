@@ -30,12 +30,12 @@ with tempfile.TemporaryDirectory(dir=cache) as tmp:
         source.extractall(runtime)
     subprocess.run(pip + ["install","--no-compile","--target",str(runtime),"--python-version","3.13",
                    "--only-binary=:all:","--find-links",str(cache/"wheels"),"-r","requirements.txt"],check=True)
-    for name in ("accounts.py","storage.py","codex_client.py","projects.py","server.py","desktop.py","relay.ico"):
+    for name in ("accounts.py","storage.py","codex_client.py","projects.py","server.py","desktop.py","updates.py","studio_release.py","studio_version.txt","relay.ico"):
         shutil.copy2(ROOT/name,runtime/name)
     shutil.copytree("frontend/out",runtime/"frontend/out")
     shutil.copy2("README.md",app/"README.md")
     (app/"start.bat").write_text('@echo off\ncd /d "%~dp0runtime"\nstart "" "%~dp0runtime\\pythonw.exe" -B -X utf8 desktop.py\n',encoding="ascii")
-    subprocess.run([runtime/"python.exe","-B","-c","import clr, webview, desktop, server"],check=True,cwd=runtime)
+    subprocess.run([runtime/"python.exe","-B","-c","import clr, webview, desktop, server, updates, nacl.signing, certifi"],check=True,cwd=runtime)
     shutil.make_archive(str(dist/"GPT-Studio-Windows-x64"),"zip",tmp,"Relay")
     # Overlay only generated files. Do not remove any user-created files on rebuild.
     shutil.copytree(app,dist/"Relay",dirs_exist_ok=True)
